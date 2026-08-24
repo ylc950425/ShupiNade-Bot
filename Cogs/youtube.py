@@ -114,88 +114,194 @@ channel_ids = {
     # 個人勢
     "UCt30jJgChL8qeT9VPadidSw", # しぐれうい
 
-    # # にじさんじ
-    # "UCYKP16oMX9KKPbrNgo_Kgag", # える
-    # "UC6oDys1BGgBsIC3WhG1BovQ", # 静凛
-    # "UCeK9HFcRZoTrvqcUCtccMoQ", # 渋谷ハジメ
-    # "UCD-miitqNY3nyukJ4Fnf4_A", # 月ノ美兎
-    # "UCsg-YqdqQ-KFF0LNk23BY4A", # 樋口楓
-    # "UCvmppcdYf4HOv-tFQhHHJMA", # モイラ
-    # "UC_GCs6GARLxEHxy1w40d6VQ", # 家長むぎ
-    # "UCmUjjW5zF1MMOhYUwwwQv9Q", # 宇志海いちご
-    # "UCUzJ90o1EjqUbk2pBAy0_aw", # ギルザレンⅢ世
-    # "UCv1fFr156jc65EMiLbaLImw", # 剣持刀也
-    # "UCXU7YYxy_iQd3ulXyO-zC2w", # 伏見ガク
-    # "UCBiqkFJljoxAj10SoP2w2Cg", # 文野環
-    # "UCt0clH12Xk1-Ej5PXKGfdPA", # 物述有栖
-    # "UCtpB6Bvhs1Um93ziEDACQ8g", # 森中花咲
-    # "UC48jH1ul-6HOrcSSfoR02fQ", # 夕陽リリ
-    # "UCBi8YaVyZpiKWN3_Z0dCTfQ", # 赤羽葉子
-    # "UCspv01oxUFf_MTSipURRhkA", # 叶
-    # "UC3lNFeJiTq6L3UWoz4g1e-A", # 卯月コウ
-    # "UC1zFJrfEKvCixhsjNSb1toQ", # シスター・クレア
-    # "UCryOPk2GZ1meIDt53tL30Tw", # 鈴木勝
-    # "UC53UDnhAAYwvNO7j_2Ju1cQ", # ドーラ
-    # "UCRV9d6YCYIMUszK-83TwxVA", # 轟京子
-    # "UCsFn_ueskBkMCEyzCEqAOvg", # 花畑チャイカ
-    # "UCKMYISTJAQ8xTplUPHiABlA", # 社築
-    # "UCt5-0i4AVHXaWJrL8Wql3mw", # 緑仙
-    # "UCtAvQ5U0aXyKwm2i4GqFgJg", # 春崎エアル
-    # "UCoztvTULBYd3WmStqYeoHcA", # 笹木咲
-    # "UC0g1AE0DOjBYnLhkgoRWN1w", # 本間ひまわり
-    # "UCSFCh5NL4qXrAy9u-u2lX3g", # 葛葉
-    # "UC_4tXjqecqox5Uc05ncxpxg", # 椎名唯華
-    # "UC9EjSJ8pvxtvPdxLOElv73w", # 魔界ノりりむ
-    # "UCiSRx1a2k-0tOg-fs6gAolQ", # 飛鳥ひな
-    # "UCRWOdwLRsenx2jLaiCAIU4A", # 雨森小夜
-    # "UCWz0CSYCxf4MhRKPDm220AQ", # 神田笑一
-    # "UCV5ZZlLjk5MKGg3L0n0vbzw", # 鷹宮リオン
-    # "UCJubINhCcFXlsBwnHp0wl_g", # 舞元啓介
-    # "UCfQVs_KuXeNAlGa3fb8rlnQ", # 桜凛月
-    # "UChUJbHiTVeGrSkTdBzVfNCQ", # ジョー・力一
-    # "UCjlmCrq4TP1I4xguOtJ-31w", # でびでび・でびる
-    # "UCo7TRj3cS-f_1D9ZDmuTsjw", # 町田ちま
-    # "UCPvGypSgfDkVe7JG2KygK7A", # 竜胆尊
-    # "UCmeyo5pRj_6PXG-CsGUuWWg", # 黒井しば
-    # "UCbc8fwhdUNlqi-J99ISYu4A", # ベルモンド・バンデラス
-    # "UCvzVB-EYuHFXHZrObB8a_Og", # 矢車りね
-    # "UCTIE7LM5X15NVugV7Krp9Hw", # 夢追翔
-    # "UCCVwhI5trmaSxfcze_Ovzfw", # 夢月ロア
-    # "UCufQu4q65z63IgE4cfKs1BQ", # 語部紡
-    # "UCHVXbQzkl3rDfsXWo8xi2qw", # アンジュ・カトリーナ
-    # "UCXRlIK3Cw_TJIQC5kSJJQMg", # 戌亥とこ
-    # "UCZ1xuCK1kNmn5RzPYIZop3w", # リゼ・ヘルエスタ
-    # "UC0WwEfE-jOM2rzjpdfhTzZA", # 愛園愛美
-    # "UCNW1Ex0r6HsWRD4LCtPwvoQ", # 三枝明那
-    # "UC_a1ZYZ8ZTXpjg9xUY9sj8w", # 鈴原るる
-    # "UCHX7YpFG8rVwhsHCx34xt7w", # 雪城眞尋
-    # "UCIytNcoz4pWzXfLda0DoULQ", # エクス・アルビオ
-    # "UCtnO2N4kPTXmyvedjGWdx3Q", # レヴィ・エリファ
-    # "UCUc8GZfFxtmk7ZwSO7ccQ0g", # ニュイ・ソシエール
-    # "UCfipDDn7wY-C-SoUChgxCQQ", # 葉山舞鈴
-    # "UCmovZ2th3Sqpd00F5RdeigQ", # 加賀美ハヤト
-    # "UCGYAYLDE7TZiiC8U6teciDQ", # 葉加瀬冬雪
-    # "UCL34fAoFim9oHLbVzMKFavQ", # 夜見れな
-    # "UCdpUojq0KWZCN9bxXnZwz5w", # アルス・アルマル
-    # "UCkIimWZ9gBJRamKF0rmPU8w", # 天宮こころ
-    # "UCpNH2Zk2gw3JBjWAKSyZcQQ", # エリー・コニファー
-    # "UCIG9rDtgR45VCZmYnd-4DUw", # ラトナ・プティ
-    # "UCpJtk0myFr5WnyfsmnInP-w", # ハナ マキア
-    # "UCHBhnG2G-qN0JrrWmMO2FTA", # シェリン・バーガンディ
-    # "UC8C1LLhBhf_E2IBPLSDJXlQ", # 健屋花那
-    # "UC2OacIzd2UxGHRGhdHl1Rhw", # 早瀬走
-    # "UCwrjITPwG4q71HzihV2C7Nw", # フミ
-    # "UC9V3Y3_uzU5e-usObb6IE1w", # 星川サラ
-    # "UCllKI7VjyANuS1RXatizfLQ", # 山神カルタ
-    # "UCl1oLKcAq93p-pwKfDGhiYQ", # えま★おうがすと
-    # "UCerkculBD7YLc_vOGrF7tKg", # 魔使マオ
-    # "UCb6ObE-XGCctO3WrjRZC-cw", # ルイス・キャミー
-    # "UCuvk5PilcvDECU7dDZhQiEw", # 白雪巴
-    # "UC6wvdADTJ88OfIbJYIpAaDA", # 不破湊
+    # にじさんじ
+    "UCYKP16oMX9KKPbrNgo_Kgag", # える
+    "UC6oDys1BGgBsIC3WhG1BovQ", # 静凛
+    "UCeK9HFcRZoTrvqcUCtccMoQ", # 渋谷ハジメ
+    "UCD-miitqNY3nyukJ4Fnf4_A", # 月ノ美兎
+    "UCsg-YqdqQ-KFF0LNk23BY4A", # 樋口楓
+    "UCvmppcdYf4HOv-tFQhHHJMA", # モイラ
+    "UC_GCs6GARLxEHxy1w40d6VQ", # 家長むぎ
+    "UCmUjjW5zF1MMOhYUwwwQv9Q", # 宇志海いちご
+    "UCUzJ90o1EjqUbk2pBAy0_aw", # ギルザレンⅢ世
+    "UCv1fFr156jc65EMiLbaLImw", # 剣持刀也
+    "UCXU7YYxy_iQd3ulXyO-zC2w", # 伏見ガク
+    "UCBiqkFJljoxAj10SoP2w2Cg", # 文野環
+    "UCt0clH12Xk1-Ej5PXKGfdPA", # 物述有栖
+    "UCtpB6Bvhs1Um93ziEDACQ8g", # 森中花咲
+    "UC48jH1ul-6HOrcSSfoR02fQ", # 夕陽リリ
+    "UCBi8YaVyZpiKWN3_Z0dCTfQ", # 赤羽葉子
+    "UCspv01oxUFf_MTSipURRhkA", # 叶
+    "UC3lNFeJiTq6L3UWoz4g1e-A", # 卯月コウ
+    "UC1zFJrfEKvCixhsjNSb1toQ", # シスター・クレア
+    "UCryOPk2GZ1meIDt53tL30Tw", # 鈴木勝
+    "UC53UDnhAAYwvNO7j_2Ju1cQ", # ドーラ
+    "UCRV9d6YCYIMUszK-83TwxVA", # 轟京子
+    "UCsFn_ueskBkMCEyzCEqAOvg", # 花畑チャイカ
+    "UCKMYISTJAQ8xTplUPHiABlA", # 社築
+    "UCt5-0i4AVHXaWJrL8Wql3mw", # 緑仙
+    "UCtAvQ5U0aXyKwm2i4GqFgJg", # 春崎エアル
+    "UCoztvTULBYd3WmStqYeoHcA", # 笹木咲
+    "UC0g1AE0DOjBYnLhkgoRWN1w", # 本間ひまわり
+    "UCSFCh5NL4qXrAy9u-u2lX3g", # 葛葉
+    "UC_4tXjqecqox5Uc05ncxpxg", # 椎名唯華
+    "UC9EjSJ8pvxtvPdxLOElv73w", # 魔界ノりりむ
+    "UCiSRx1a2k-0tOg-fs6gAolQ", # 飛鳥ひな
+    "UCRWOdwLRsenx2jLaiCAIU4A", # 雨森小夜
+    "UCWz0CSYCxf4MhRKPDm220AQ", # 神田笑一
+    "UCV5ZZlLjk5MKGg3L0n0vbzw", # 鷹宮リオン
+    "UCJubINhCcFXlsBwnHp0wl_g", # 舞元啓介
+    "UCfQVs_KuXeNAlGa3fb8rlnQ", # 桜凛月
+    "UChUJbHiTVeGrSkTdBzVfNCQ", # ジョー・力一
+    "UCjlmCrq4TP1I4xguOtJ-31w", # でびでび・でびる
+    "UCo7TRj3cS-f_1D9ZDmuTsjw", # 町田ちま
+    "UCPvGypSgfDkVe7JG2KygK7A", # 竜胆尊
+    "UCmeyo5pRj_6PXG-CsGUuWWg", # 黒井しば
+    "UCbc8fwhdUNlqi-J99ISYu4A", # ベルモンド・バンデラス
+    "UCvzVB-EYuHFXHZrObB8a_Og", # 矢車りね
+    "UCTIE7LM5X15NVugV7Krp9Hw", # 夢追翔
+    "UCCVwhI5trmaSxfcze_Ovzfw", # 夢月ロア
+    "UCufQu4q65z63IgE4cfKs1BQ", # 語部紡
+    "UCHVXbQzkl3rDfsXWo8xi2qw", # アンジュ・カトリーナ
+    "UCXRlIK3Cw_TJIQC5kSJJQMg", # 戌亥とこ
+    "UCZ1xuCK1kNmn5RzPYIZop3w", # リゼ・ヘルエスタ
+    "UC0WwEfE-jOM2rzjpdfhTzZA", # 愛園愛美
+    "UCNW1Ex0r6HsWRD4LCtPwvoQ", # 三枝明那
+    "UC_a1ZYZ8ZTXpjg9xUY9sj8w", # 鈴原るる
+    "UCHX7YpFG8rVwhsHCx34xt7w", # 雪城眞尋
+    "UCIytNcoz4pWzXfLda0DoULQ", # エクス・アルビオ
+    "UCtnO2N4kPTXmyvedjGWdx3Q", # レヴィ・エリファ
+    "UCUc8GZfFxtmk7ZwSO7ccQ0g", # ニュイ・ソシエール
+    "UCfipDDn7wY-C-SoUChgxCQQ", # 葉山舞鈴
+    "UCmovZ2th3Sqpd00F5RdeigQ", # 加賀美ハヤト
+    "UCGYAYLDE7TZiiC8U6teciDQ", # 葉加瀬冬雪
+    "UCL34fAoFim9oHLbVzMKFavQ", # 夜見れな
+    "UCdpUojq0KWZCN9bxXnZwz5w", # アルス・アルマル
+    "UCkIimWZ9gBJRamKF0rmPU8w", # 天宮こころ
+    "UCpNH2Zk2gw3JBjWAKSyZcQQ", # エリー・コニファー
+    "UCIG9rDtgR45VCZmYnd-4DUw", # ラトナ・プティ
+    "UCpJtk0myFr5WnyfsmnInP-w", # ハナ マキア
+    "UCHBhnG2G-qN0JrrWmMO2FTA", # シェリン・バーガンディ
+    "UC8C1LLhBhf_E2IBPLSDJXlQ", # 健屋花那
+    "UC2OacIzd2UxGHRGhdHl1Rhw", # 早瀬走
+    "UCwrjITPwG4q71HzihV2C7Nw", # フミ
+    "UC9V3Y3_uzU5e-usObb6IE1w", # 星川サラ
+    "UCllKI7VjyANuS1RXatizfLQ", # 山神カルタ
+    "UCl1oLKcAq93p-pwKfDGhiYQ", # えま★おうがすと
+    "UCerkculBD7YLc_vOGrF7tKg", # 魔使マオ
+    "UCb6ObE-XGCctO3WrjRZC-cw", # ルイス・キャミー
+    "UCuvk5PilcvDECU7dDZhQiEw", # 白雪巴
+    "UC6wvdADTJ88OfIbJYIpAaDA", # 不破湊
+    "UC8Snw5i4eOJXEQqURAK17hQ", # ライ ガリレイ
+    "UCRcLAVTbmx2-iNcXSsupdNA", # 来栖夏芽
+    "UCS-XXTgVkotkbkDnGEprXpg", # ましろ爻
+    "UCpRXCTyNNa-MnjhK6gisnRw", # ガオン
+    "UCUtKkGKef8BYMs3h-3zQm9A", # ミン スゥーハ
+    "UCmZ1Rbthn-6Jm_qOGjYsh5A", # イブラヒム
+    "UCuep1JCrMvSxOGgGhBfJuYw", # フレン・E・ルスタリオ
+    "UCyRkQSuhJILuGOuXk10voPg", # ライラ アルストロエメリア
+    "UCo2N7C-Z91waaR6lF3LL_jw", # 甲斐田晴
+    "UCGw7lrT-rVZCWHfdG9Frcgg", # 弦月藤士郎
+    "UCXW4MqCQn-jCaxlX-nn-BYg", # 長尾景
+    "UC5ek2GWKvUKFgnKSHuuCFrw", # ソ ナギ
+    "UC_82HBGtvwN1hcGeOGHzUBQ", # 空星きらめ
+    "UCRqBKoKuX30ruKAq05pCeRQ", # 北小路ヒスイ
+    "UCL_O_HXgLJx3Auteer0n0pA", # 周央サンゴ
+    "UCebT4Aq-3XWb5je1S1FvR_A", # 東堂コハク
+    "UCkngxfPbmGyGl_RIq4FA3MQ", # 西園チグサ
+    "UC7hffDQLKIEG-_zoAQkMIvg", # 明楽レイ
+    "UCClwIqTUn5LDpFucHyaAhHg", # イ ロハ
+    "UCjFu-9GHnabzSFRAYm1B9Dw", # エトナ クリムソン
+    "UCnzZmBOSrQf2wDBbnsDajVw", # オ ジユ
+    "UCCHH0nWYXFZmtDS_4tvMxHQ", # ヤン ナリ
+    "UClS6k3w1sPwlVFqK3-yID5A", # リュ ハリ
+    "UCMzVa7B8UEdrvUGsPmSgyjA", # デレム カド
+    "UCijNnZ-6m8g85UGaRAWuw7g", # ナギサ アルシニア
+    "UCeGendL8CO5RkffB6IFwHow", # セフィナ
+    "UCqjTqdVlvIipZXIKeCkHKUA", # オリバー・エバンス
+    "UCRm6lqtdxs_Qo6HeL-SRQ-w", # レイン・パターソン
+    "UC-6rZgmxZSIbq786j3RD5ow", # レオス・ヴィンセント
+    "UCgmFrRcyH7d1zR9sIVQhFow", # ローレン・イロアス
+    "UCX88Pe54pxbJDSGIyGrzNdg", # ナ セラ
+    "UCrhhJPNsOqzNIkUfTABoSpg", # ハ ユン
+    "UCAQDFeCTVdx90GtwohwjHzQ", # 天ヶ瀬むゆ
+    "UCtHY-tP0dyykhTRMmnfPs_g", # 海妹四葉
+    "UCe22Bcwd_GCpTjLxn83zl7A", # 先斗寧
+    "UCgIfLpQvelloDi8I0Ycbwpg", # 壱百満天原サロメ
+    "UCcDDxnoQcezyTUzHg5uHaKg", # 四季凪アキラ
+    "UC5dJFf4m-mEcoyJRfhBljoA", # セラフ・ダズルガーデン
+    "UCC7rRD6P7RQcx0hKv9RQP4w", # 風楽奏斗
+    "UC4l9gz3q65lTBFfFtW5LLeA", # 渡会雲雀
+    "UCu-rV2gPtJ-CsGxe71z_BrQ", # 五十嵐梨花
+    "UCtLfA_qUqCJtjXJM2ZR_keg", # 石神のぞみ
+    "UClrQ7xhRBxS_v_-WuudGKmA", # 鏑木ろこ
+    "UCiA-trSZfB0i92V_-dyDqBw", # 倉持めると
+    "UCUP8TmlO7NNra88AMqGU_vQ", # 小清水透
+    "UCWRPqA0ehhWV4Hnp27PJCkQ", # 獅子堂あかり
+    "UCivwPlOp0ojnMPZj5pNOPPA", # ソフィア・ヴァレンタイン
+    "UC1vawzfbCnRpHT9SJ5pHlHw", # 赤城ウェン
+    "UCambvP8yxNDot4FzQc9cgiw", # 宇佐美リト
+    "UCy8P3o5XlMpJGQY4WugzdNA", # 佐伯イッテツ
+    "UCqXxS-9x9Ha_UiH6hG4kh5Q", # 緋八マナ
+    "UCz89MGFBrAqwJ5xMr5weSuA", # 伊波ライ
+    "UC6WFKwYptsxVue56Lx218vg", # 小柳ロウ
+    "UCgZ0pH7j6c9z-pkOG3PYw1Q", # 星導ショウ
+    "UChdY64fJb14Nfnbs8EGdQig", # 叢雲カゲツ
+    "UC7_MFM9b8hp5kuTSpa8WyOQ", # 栞葉るり
+    "UCnbJ8LTbHrsRgqkxwJXCU8w", # 立伝都々
+    "UCFtyinR2ZdvKK_Xgy07qXUg", # ミラン・ケストレル
+    "UC8SJPcLpIM3x8RdBJFfiluw", # 魁星
+    "UCcx3crxPFi006DUhb_YU-tw", # 北見遊征
+    "UCyXBNgCulibV9pRm3ZKpmoQ", # 榊ネス
+    "UCiJ_Um3KbfF19NzkDYLzZVQ", # 綺沙良
+    "UCyJOgJhgfoVRpFjsBCUmuvg", # 梢桃音
+    "UCzsCWYuvPUky3-DKzphYbEw", # 司賀りこ
+    "UCkhViRjLUKgIcVpar9JiNrw", # 珠乃井ナナ
+    "UCzNXpqpdvlibmNc1JpM1o4g", # ルンルン
+    "UCw-kTlPnZYSHhlGMFJ17Znw", # 雲母たまこ
+    "UC0xry7czPasj1wPxR8L0MZg", # 早乙女ベリー
+    "UCkQ8i_cz0prqdo9jj__L93Q", # 酒寄颯馬
+    "UCpjypWF_wNRs9_TrjjWngpQ", # 渚トラウト
+    "UCtC3B1n4XMiJmrDtu1Ni5qw", # 七瀬すず菜
+    "UCiBBDZ-ndtBgE4xKbswlgXQ", # 五木左京
+    "UCcyiT8QT7fo7LrxXe1oxOoA", # 一橋綾人
+    "UCIq2HwA2iBOso7ar4VuU-TA", # 蝸堂みかる
+    "UCrRdBPzK4sj-MMvYOhHRvHg", # 十河ののは
+    "UCaAu0DXNSPXCZPg6iHVwRVw", # 猫屋敷美紅
+    "UCBjcx01rZwPDuUPzWLTsZVA", # 夜牛詩乃
+    "UCo96eJdTpPOrxHFztYajbtg", # 篠宮ゆの
+    "UCHVSA2OScyef9W7OwPGgJ9w", # 城瀬いすみ
+    "UCcYrL_GQe8X8K2ARhw_Syww", # 皇れお
+    "UCcswLVd6KGBf5mIdzeO83bA", # 花籠つばさ
+    "UCam_xf14FPFsRshFTj4wkHw", # 白砂あやね
+    "UCGLS7BOgNa6c03r7VYacblw", # 水面まどか
+    "UCFimqykDM5g9a5KxlW_e7ZQ", # 男虎
+    "UCzcuYIyP-1YcXC96t9J5yWQ", # 九里詠太
+    "UCGGIGlgxXoVu1ZzbQ2XBxqQ", # 小々波いるか
+    "UC5Qv2tPOI38OcnqOdUKkn7Q", # 千凛あゆむ
+    "UC9HYkiQZ1_b3J_F8gc12eaA", # 塚原大地
+    "UCwjlRIySBvZ-kLV5bfjya4A", # 御子神琴音
+    "UC_4QF0dL-9XI9VajsNkMtmQ", # Rei7
+    "UCsxs_R8xnsQN4t-F_3qQ8PQ", # レヨン
+    "UCIxiVz8JLYTMXexmLh92S6A", # ぷりん・らら・もーど
+    "UCa1HO5wU6csVDePt9EPYqmA", # ぽめろ・ぱんち
+
+    # ミリプロ
+    "UCbntVBSebvO5zT3cQYIxbWQ", # 甘狼このみ
+    "UCqe0-vqZwAvZUb22wCMu1fA", # 音ノ乃のの
+    "UC5SSy3julTJHzmExQJjLUkw", # あくび・でもんすぺーど
+    "UCH-SLA_jpPhM2lzdZjZDxjQ", # 音ノ瀬らこ
+    "UCjKPgy9YPt16z8AFMi-TLeA", # ゆらぎゆら
+    "UC_upTZ0otpptV5KARBsnIPg", # 小廻こま
+    "UCekc8SI533NI675r9aCBRcQ", # 眠雲ツクリ
+    "UCtQwleVyBMjBGNuUQ7a-KYg", # 雨夜リズ
+    "UCj63OWl-HQ-I6ORzUWF1EDg", # 虹深°ぬふ
+    "UCqfXdQpIDb6nuTU_ZXd1NnA", # 夕霧レイ
+    "UCShXNLMXCfstmWKH_q86B8w" # 鹿乃まほろ
 }
 
 
-def get_thumbnail_url(video_data: dict):
+def get_thumbnail_url(video_data: dict):#
     if "maxres" in video_data['snippet']['thumbnails']:
         return video_data['snippet']['thumbnails']['maxres']['url']
 
@@ -890,21 +996,18 @@ class youtube(MyCog):
                             for chat in chatdata:
 
                                 if chat.author.channelId == "UC97104KkGIEPvOYABW-3I0Q":
-                                    func.time_print(f"ylc留言 https://youtu.be/{video_id}")
-                                elif chat.author.channelId == "UCkr7uCq7BZO2perY5PqX3lw":
-                                    func.time_print(f"olea留言 https://youtu.be/{video_id}")
+                                    func.time_print(f"測試者留言 https://youtu.be/{video_id}")
 
-                                elif chat.author.isVerified or chat.author.isChatModerator or chat.author.channelId in channel_ids:
+                                elif chat.author.isChatModerator or chat.author.channelId in channel_ids:
 
                                     func.time_print(f"成員留言 https://youtu.be/{video_id}")
                                     # title = get_video_data(video_id)[0]['snippet']['title']
 
                                     channel_chat_live = self.guild.get_channel(settings['id']['channel']['chat']['stream'])
 
-                                    chat_message = chat.message
-                                    for emoji_change in youtube_data['emoji']:
-
-                                        chat_message = re.sub(emoji_change['yt'], emoji_change['dc'], chat_message)
+                                    chat_message: str = chat.message
+                                    for yt, dc in youtube_data['emoji'].items():
+                                        chat_message = chat_message.replace(yt, dc)
 
                                     embed = discord.Embed(description=chat_message, color=0xFF0080, timestamp=t.datetime.now())
                                     embed.set_author(name=chat.author.name, url=chat.author.channelUrl, icon_url=chat.author.imageUrl)
