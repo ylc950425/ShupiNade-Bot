@@ -6,6 +6,7 @@ from Define.CommandsGroup import YoutubeCommandsGroup
 import Define.Functions as func
 import datetime as t
 import pytchat
+from pytchat import LiveChatAsync
 import asyncio
 import re
 import os
@@ -13,6 +14,19 @@ from typing import Literal
 import hashlib
 from dotenv import load_dotenv
 import os
+import httpx
+
+
+class PytchatClient(httpx.AsyncClient):
+    """pytchat 0.5.5 相容 httpx >= 0.20
+    _startlisten() 會先用 client 發請求, httpx 把 state 設成 OPENED,
+    接著 _listen() 對同一個 client 做 async with 就會 RuntimeError。
+    這裡把 state 重設回 UNOPENED 讓檢查通過, __aexit__ 維持原本的關閉行為。
+    """
+    async def __aenter__(self):
+        self._state = httpx._client.ClientState.UNOPENED
+        return await super().__aenter__()
+
 
 load_dotenv()
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY")
@@ -698,11 +712,16 @@ class youtube(MyCog):
     def oshi_chat_channel(self):
         return self.guild.get_channel(settings['id']['channel']['chat']['oshi'])
 
+    @property
+    def stream_chat_channel(self):
+        return self.guild.get_channel(settings['id']['channel']['chat']['stream'])
+
     def __init__(self, bot):
         super().__init__(bot)
         self.log = youtube_log(bot)
         self.livechat_id_list = []
         self.livechat_check = None
+        self.livechat_dict: dict[str, asyncio.Task] = {}
 
     async def cog_load(self):
         try:
@@ -711,9 +730,11 @@ class youtube(MyCog):
             self.seconds_check.start()
 
             # 載入youtube.py時, 如果有直播中的台, 重新載入聊天室監測
-            if youtube_data['streams']:
-                self.livechat_id_list = [s['id'] for s in youtube_data['streams']]
-                self.livechat_check = self.bot.loop.create_task(self.livechat(self.livechat_id_list))
+            # if youtube_data['streams']:
+                # self.livechat_id_list = [s['id'] for s in youtube_data['streams']]
+                # self.livechat_check = self.bot.loop.create_task(self.livechat(self.livechat_id_list))
+            for stream in youtube_data['streams']:
+                await self.livechat_create_new(stream['id'])
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.cog_load", e)
@@ -725,8 +746,11 @@ class youtube(MyCog):
             self.seconds_check.cancel()
 
             # 卸載youtube.py時, 如果有直播中的台, 關閉正在執行的聊天室監測
-            if self.livechat_check:
-                self.livechat_check.cancel()
+            # if self.livechat_check:
+            #     self.livechat_check.cancel()
+            for video_id in list(self.livechat_dict.keys()):
+                await self.livechat_terminate(video_id)
+                
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.cog_unload", e)
 
@@ -813,7 +837,6 @@ class youtube(MyCog):
                     "thumbnail_hash": await self.get_thumbnail_hash(video_data)
                 }
                 await self.download_thumbnail(video_data)
-                await self.livechat_create(video_id, "append")
 
                 # 直播待機室
                 if video_data['snippet']['liveBroadcastContent'] == "upcoming" and "liveStreamingDetails" in video_data:
@@ -833,6 +856,10 @@ class youtube(MyCog):
             if len(youtube_data['playlist_video_id']) > 20:
                 del youtube_data['playlist_video_id'][0]
             youtube_data_dirty = True
+
+            # 創建聊天室監測
+            # await self.livechat_create(video_id, "append")
+            await self.livechat_create_new(video_id)
 
             return True
 
@@ -984,6 +1011,96 @@ class youtube(MyCog):
             await self.report_error(__file__, f"{self.__class__.__name__}.check_channel", e)
 
 
+    async def livechat_new(self, video_id: str):
+
+        async def chatdata_processor(chatdata):
+            try:
+                # 如果聊天室資料是重播，終止監測
+                if livechat.is_replay():
+                    livechat.terminate()
+                    return func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 聊天室重播，終止監測")
+
+                for chat in chatdata.items:
+                    if chat.author.channelId == "UC97104KkGIEPvOYABW-3I0Q":
+                        func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 測試者留言")
+
+                    elif chat.author.isChatModerator or chat.author.channelId in channel_ids:
+                    
+                        func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 目標成員留言")
+                        # title = get_video_data(video_id)[0]['snippet']['title']
+
+                        chat_message: str = chat.message
+                        for yt, dc in youtube_data['emoji'].items():
+                            chat_message = chat_message.replace(yt, dc)
+
+                        embed = discord.Embed(description=chat_message, color=0xFF0080, timestamp=t.datetime.now())
+                        embed.set_author(name=chat.author.name, url=chat.author.channelUrl, icon_url=chat.author.imageUrl)
+                        embed.set_footer(text=video_id)
+
+                        await self.stream_chat_channel.send(embed=embed)
+
+            except Exception as e:
+                await self.report_error(__file__, f"{self.__class__.__name__}.chatdata_processor", e)
+        try:
+            while True:
+                livechat = None
+                try:
+                    livechat = LiveChatAsync(
+                        video_id,
+                        processor = pytchat.DefaultProcessor(),
+                        client = PytchatClient(http2=True),
+                        interruptable = False,
+                        callback = chatdata_processor
+                    )
+
+                    while livechat.is_alive():
+                        await asyncio.sleep(1)
+
+                    livechat.raise_for_status()
+
+                    # 聊天室重播時直接 return
+                    return
+
+                except pytchat.ChatParseException as e:
+                    func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): ChatParseException - {e}")
+
+                if not any(video_id == s['id'] for s in youtube_data['streams']):
+                    return func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 結束-1")
+
+                await asyncio.sleep(3)
+                
+        except Exception as e:
+            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_new", e)
+
+        # 在非正常關閉監測事件時關閉 pytchat、清除 dict
+        finally:
+            if livechat:
+                livechat.terminate()
+            self.livechat_dict.pop(video_id, None)
+
+    async def livechat_create_new(self, video_id: str):
+        try:
+            # 防止重複建立
+            if video_id in self.livechat_dict:
+                return
+        
+            self.livechat_dict[video_id] = self.bot.loop.create_task(self.livechat_new(video_id))
+
+            func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 創建")
+
+        except Exception as e:
+            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_create_new", e)
+
+    async def livechat_terminate(self, video_id: str):
+        try:
+            if target := self.livechat_dict.pop(video_id, None):
+                target.cancel()
+                func.time_print(f"聊天室監測 (https://youtu.be/{video_id}): 結束-2")
+
+        except Exception as e:
+            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_terminate", e)
+        
+
     async def livechat(self, video_id_list: list[str]):
         live_chat_list = [pytchat.create(vid) for vid in video_id_list]
         
@@ -1082,7 +1199,8 @@ class youtube(MyCog):
                         func.time_print(f"影片刪除/私人 https://youtu.be/{video_id}")
 
                         await self.delete_thumbnail(video_id)
-                        await self.livechat_create(video_id, "remove")
+                        # await self.livechat_create(video_id, "remove")
+                        await self.livechat_terminate(video_id)
                         continue
 
                     # 偵測開始直播時間變更
@@ -1122,7 +1240,8 @@ class youtube(MyCog):
                             func.time_print(f"直播結束 https://youtu.be/{video_id}")
 
                             await self.delete_thumbnail(video_id)
-                            await self.livechat_create(video_id, "remove")
+                            # await self.livechat_create(video_id, "remove")
+                            await self.livechat_terminate(video_id)
 
                     # 如果紀錄狀態為直播前
                     else:
