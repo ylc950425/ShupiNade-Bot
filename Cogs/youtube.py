@@ -826,6 +826,9 @@ class youtube(MyCog):
             
             # 影片類型為直播
             else:
+                etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
+                await self.save_thumbnail(video_id, file_bytes)
+
                 stream_item = {
                     "id": video_id,
                     "start_check": False,
@@ -833,10 +836,12 @@ class youtube(MyCog):
                     "start_time": video_data['liveStreamingDetails']['scheduledStartTime'],
                     "title": video_data['snippet']['title'],
                     "description": video_data['snippet']['description'],
-                    "thumbnail": get_thumbnail_url(video_data),
-                    "thumbnail_hash": await self.get_thumbnail_hash(video_data)
+                    "thumbnail": {
+                        "url": get_thumbnail_url(video_data),
+                        "hash": new_hash,
+                        "etag": etag
+                    }
                 }
-                await self.download_thumbnail(video_data)
 
                 # 直播待機室
                 if video_data['snippet']['liveBroadcastContent'] == "upcoming" and "liveStreamingDetails" in video_data:
@@ -867,52 +872,60 @@ class youtube(MyCog):
             await self.report_error(__file__, f"{self.__class__.__name__}.new_video_check", e)
 
 
-    async def download_thumbnail(self, video_data: dict):
+    async def get_thumbnail_data(self, video_data: dict):
         try:
             thumbnail_url = get_thumbnail_url(video_data)
-            
+                        
             async with self.bot.session.get(thumbnail_url) as resp:
                 if resp.status != 200:
-                    return
-                
-                with open(f"image/{video_data['id']}.jpg", "wb") as file:
-                    async for chunk in resp.content.iter_chunked(1024):
-                        file.write(chunk)
+                    return None, None, None
 
+                etag = resp.headers.get("etag", "").strip('"')
+                etag = int(etag) if etag.isdigit() else None
+                file_bytes = await resp.read()
+                new_hash = hashlib.sha256(file_bytes).hexdigest()
+
+            return etag, new_hash, file_bytes
+        
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail", e)
+            await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail_data", e)
+            return None, None, None
 
+    async def compare_thumbnail(self, video_data: dict, old_thumbnail_data: dict):
+        try:
+            etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
+
+            if new_hash is None or old_thumbnail_data['hash'] == new_hash:
+                return False
+
+            if etag is not None and old_thumbnail_data['etag'] is not None and etag <= old_thumbnail_data['etag']:
+                return False
+
+            old_thumbnail_data['etag'] = etag
+            old_thumbnail_data['hash'] = new_hash
+
+            await self.save_thumbnail(video_data['id'], file_bytes)
+
+            return True
+        
+        except Exception as e:
+            await self.report_error(__file__, f"{self.__class__.__name__}.compare_thumbnail", e)
+            return False
+
+    async def save_thumbnail(self, video_id: str, file_bytes: bytes):
+        try:
+            if not file_bytes:
+                return
+            with open(f"image/{video_id}.jpg", "wb") as file:
+                file.write(file_bytes)
+        except Exception as e:
+            await self.report_error(__file__, f"{self.__class__.__name__}.save_thumbnail", e)
+    
     async def delete_thumbnail(self, video_id: str):
         try:
             os.remove(f"/home/container/image/{video_id}.jpg")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.delete_thumbnail", e)
-
-    async def get_thumbnail_hash(self, video_data: dict):
-        try:
-            thumbnail_url = get_thumbnail_url(video_data)
-            
-            async with self.bot.session.get(thumbnail_url) as resp:
-                if resp.status != 200:
-                    return None
-                file_byte = await resp.read()
-                return hashlib.sha256(file_byte).hexdigest()
-        
-        except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail_hash", e)
-
-    async def compare_thumbnail(self, video_data: dict, old_hash: str):
-        try:
-            new_hash = await self.get_thumbnail_hash(video_data)
-
-            if old_hash == new_hash:
-                return None
-            
-            await self.download_thumbnail(video_data)
-            return new_hash
-        
-        except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.compare_thumbnail", e)
 
 
     async def views_check(self):
@@ -1219,8 +1232,7 @@ class youtube(MyCog):
                         func.time_print(f"YouTube影片({video_id}): 標題變更")
 
                     # 偵測封面圖變更
-                    if (new_hash := await self.compare_thumbnail(video_data, stream['thumbnail_hash'])):
-                        stream['thumbnail_hash'] = new_hash
+                    if await self.compare_thumbnail(video_data, stream['thumbnail']):
                         youtube_data_dirty = True
 
                         await self.log.thumbnail(video_data)
