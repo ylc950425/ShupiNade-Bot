@@ -923,7 +923,7 @@ class youtube(MyCog):
     
     async def delete_thumbnail(self, video_id: str):
         try:
-            os.remove(f"/home/container/image/{video_id}.jpg")
+            os.remove(f"image/{video_id}.jpg")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.delete_thumbnail", e)
 
@@ -1342,6 +1342,8 @@ class youtube(MyCog):
                 msg = "本影片已經在清單內"
             await interaction.response.send_message(msg, ephemeral=True)
 
+            func.time_print(f"斜線指令觸發: add-video | 使用者: {interaction.user.name}")
+
         except IndexError:
             await interaction.response.send_message("URL錯誤", ephemeral=True)
 
@@ -1365,14 +1367,17 @@ class youtube(MyCog):
 
             await interaction.response.send_message(embed=embed, ephemeral=True)
 
+            func.time_print(f"斜線指令觸發: show-streams | 使用者: {interaction.user.name}")
+
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.show_streams", e)
 
-    @youtubeCommandsGroup.command(name="video-views", description="【Admin Only】影片觀看數紀錄設定", extras={"public": False})
+    @youtubeCommandsGroup.command(name="video-views-tracker", description="【Admin Only】影片觀看數追蹤設定", extras={"public": False})
     async def video_views(self, interaction: discord.Interaction):
         try:
             view = ViewsCheckPanelView(user_id=interaction.user.id)
             await interaction.response.send_message(embed=view.embed, view=view)
+            func.time_print(f"斜線指令觸發: video-views-tracker | 使用者: {interaction.user.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.video_views", e)
@@ -1390,12 +1395,12 @@ class youtube(MyCog):
 
                     await interaction.response.send_message(embed=embed)
                 except:
-                    await interaction.response.send_message(content="抓取失敗", ephemeral=True)
-                    return
+                    return await interaction.response.send_message(content="抓取失敗", ephemeral=True)
             
             else:
-                await interaction.response.send_message(content="URL格式錯誤", ephemeral=True)
-                return
+                return await interaction.response.send_message(content="URL格式錯誤", ephemeral=True)
+
+            func.time_print(f"斜線指令觸發: get-thumbnail | 使用者: {interaction.user.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail", e)

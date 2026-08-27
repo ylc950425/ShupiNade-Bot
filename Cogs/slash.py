@@ -223,6 +223,8 @@ class slash(MyCog):
             else:
                 await interaction.followup.send("轉換失敗", ephemeral=True)
 
+            func.time_print(f"選單指令觸發: 忘記切輸入法轉換器 | 使用者: {interaction.user.name}")
+
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.zhuyin", e)
 
@@ -248,6 +250,8 @@ class slash(MyCog):
             view = ReactionRoleView(bot=self.bot)
             await interaction.response.send_message(embed=embed, view=view)
 
+            func.time_print(f"斜線指令觸發: reaction-role | 使用者: {interaction.user.name}")
+
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.reaction_role", e)
     
@@ -260,6 +264,8 @@ class slash(MyCog):
             
             await channel.send(content=message)
             await interaction.response.send_message(content="已發送訊息", ephemeral=True)
+
+            func.time_print(f"斜線指令觸發: send | 使用者: {interaction.user.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.send", e)
@@ -284,11 +290,13 @@ class slash(MyCog):
             await message.edit(content=訊息內容)
             await interaction.response.send_message(content='已編輯訊息', ephemeral=True)
 
+            func.time_print(f"斜線指令觸發: edit | 使用者: {interaction.user.name}")
+
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.edit", e)
 
-    @messageCommandsGroup.command(name="credit", description="【Admin Only】發送Credit嵌入訊息", extras={"public": False})
-    async def credit(self, interaction: Interaction, 圖片連結: str, 作者: str, 來源連結: str, 備註: str | None = None):
+    @messageCommandsGroup.command(name="emoji-credit", description="【Admin Only】發送表符Credit訊息", extras={"public": False})
+    async def emoji_credit(self, interaction: Interaction, 圖片連結: str, 作者: str, 來源連結: str, 備註: str | None = None):
         try:
             maker = 作者.replace("\\n", "\n")
             resource = 來源連結.replace("\\n", "\n")
@@ -307,8 +315,10 @@ class slash(MyCog):
             await interaction.channel.send(embed=embed)
             await interaction.response.send_message(content="已發送訊息", ephemeral=True)
 
+            func.time_print(f"斜線指令觸發: emoji-credit | 使用者: {interaction.user.name}")
+
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.credit", e)
+            await self.report_error(__file__, f"{self.__class__.__name__}.emoji_credit", e)
 
 
     @vcCommandsGroup.command(name="connect", description="將bot加入語音頻道")
@@ -317,6 +327,8 @@ class slash(MyCog):
             vc_channel = 語音頻道
             await vc_channel.connect(self_deaf=True)
             await interaction.response.send_message("已連接語音頻道", ephemeral=True)
+
+            func.time_print(f"斜線指令觸發: connect | 使用者: {interaction.user.name}")
 
         except asyncio.TimeoutError:
             await interaction.response.send_message("超時，無法連接", ephemeral=True)
@@ -336,6 +348,8 @@ class slash(MyCog):
                 message = "非連接語音頻道狀態"
 
             await interaction.response.send_message(message, ephemeral=True)
+
+            func.time_print(f"斜線指令觸發: disconnect | 使用者: {interaction.user.name}")
 
         except asyncio.TimeoutError:
             await interaction.response.send_message("超時，無法退出", ephemeral=True)
@@ -384,6 +398,8 @@ class slash(MyCog):
 
             except ValueError:
                 await interaction.response.send_message("請輸入數字", ephemeral=True)
+
+            func.time_print(f"斜線指令觸發: temperature | 使用者: {interaction.user.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.temperature", e)

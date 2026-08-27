@@ -417,6 +417,7 @@ class game(MyCog):
             view = Dice(user_id=interaction.user.id)
             embed = discord.Embed(title="擲骰子", description="準備好了就擲吧！", color=0x9F35FF)
             await interaction.response.send_message(embed=embed, view=view)
+            func.time_print(f"斜線指令觸發: dice | 使用者: {interaction.user.name}")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.dice", e)
 
@@ -426,6 +427,7 @@ class game(MyCog):
             embed = discord.Embed(title="骰子挑戰", description="無止盡的擲骰子\n擲出的所有骰子點數相同即可進到下一階段", color=0x9F35FF)
             view = DiceChallenge(user_id=interaction.user.id)
             await interaction.response.send_message(embed=embed, view=view)
+            func.time_print(f"斜線指令觸發: dice-challenge | 使用者: {interaction.user.name}")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.dice_challenge", e)
 
@@ -435,6 +437,7 @@ class game(MyCog):
             embed = discord.Embed(title="擲硬幣", description="50%的機率，擲吧！", color=0x9F35FF)
             view = CoinToss(user_id=interaction.user.id)
             await interaction.response.send_message(embed=embed, view=view)
+            func.time_print(f"斜線指令觸發: coin-toss | 使用者: {interaction.user.name}")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.coin_toss", e)
 
@@ -444,6 +447,7 @@ class game(MyCog):
             embed = discord.Embed(title="二選一遊戲", description="每道關卡會有兩個按鈕\n按下正確的按鈕才可以通往下一關", color=0x9F35FF)
             view = RedOrBlue(user_id=interaction.user.id)
             await interaction.response.send_message(embed=embed, view=view)
+            func.time_print(f"斜線指令觸發: red-or-blue | 使用者: {interaction.user.name}")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.red_or_blue", e)
 
