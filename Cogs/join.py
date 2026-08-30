@@ -19,7 +19,6 @@ class join(MyCog):
     async def count(self):
         try:
             name = member_counter_str.format(member_count=self.guild.member_count)
-            func.time_print(f"伺服器人數：{self.guild.member_count}")
             await self.guild.get_channel(settings['id']['channel']['member_count']).edit(name=name)
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.count", e)
@@ -27,10 +26,8 @@ class join(MyCog):
     async def welcome(self, member: discord.Member):
         try:
             message = welcome_message.format(member=member.mention, guild=member.guild.name, rule_channel=f"<#{rule_channel_id}>")
-            
-            func.time_print(f"{member} 加入伺服器")
             await self.guild.get_channel(settings['id']['channel']['welcome']).send(content=message)
-
+            func.time_print(f"成員加入伺服器: {member.name} | 伺服器人數: {self.guild.member_count}")
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.welcome", e)
 
@@ -50,9 +47,9 @@ class join(MyCog):
                     continue
                 sentence += f"{role.mention}\n"
             embed.add_field(name="身份組", value=sentence, inline=False)
-
-            func.time_print(f"{member} 退出伺服器")
+            
             await self.guild.get_channel(settings['id']['channel']['log']['guild']).send(embed=embed)
+            func.time_print(f"成員退出伺服器: {member.name} | 伺服器人數: {self.guild.member_count}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.leave", e)

@@ -63,8 +63,6 @@ class log(MyCog):
             await self.message_log_channel.send(embed=embed)
 
         except Exception as e:
-            message_url = f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}"
-            await func.report_error(f"log.on_raw_message_edit\n{message_url}", e, self.panel_channel)
             await self.report_error(__file__, f"{self.__class__.__name__}.on_raw_message_edit", e)
 
 
@@ -131,8 +129,8 @@ class log(MyCog):
             embed.add_field(name="有效期限", value=age, inline=True)
             embed.add_field(name="最大使用次數", value=uses, inline=True)
 
-            func.time_print(f"邀請連結創建 位置:{channel} 成員:{inviter}")
             await self.guild_log_channel.send(embed=embed)
+            func.time_print(f"邀請連結創建: {invite.id} | 頻道: {channel.name} | 成員: {inviter.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.on_invite_create", e)
@@ -148,9 +146,8 @@ class log(MyCog):
                     embed.add_field(name="名稱", value=aft.name, inline=False)
                     embed.add_field(name="ID", value=aft.id, inline=False)
                     
-                    func.time_print("表符新增")
                     await self.guild_log_channel.send(embed=embed)
-                    return
+                    return func.time_print(f"表符新增: {aft.name}")
 
             for bef in before:
                 if bef not in after:
@@ -164,9 +161,8 @@ class log(MyCog):
                     else:
                         embed.add_field(name="GIF", value="False", inline=False)
 
-                    func.time_print("表符刪除")
                     await self.guild_log_channel.send(embed=embed)
-                    return
+                    return func.time_print(f"表符刪除: {bef.name}")
                 
             for bef, aft in zip(before, after):
                 if bef.name != aft.name:
@@ -175,9 +171,8 @@ class log(MyCog):
                     embed.add_field(name="原始名稱", value=bef.name, inline=False)
                     embed.add_field(name="更新名稱", value=aft.name, inline=False)
 
-                    func.time_print("表符編輯")
                     await self.guild_log_channel.send(embed=embed)
-                    return
+                    return func.time_print(f"表符編輯: {aft.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_emojis_update", e)
@@ -196,9 +191,8 @@ class log(MyCog):
                     embed.add_field(name="相關表符", value=emoji, inline=True)
                     embed.add_field(name="簡介", value=aft.description, inline=False)
 
-                    func.time_print("貼圖新增")
                     await self.guild_log_channel.send(embed=embed, stickers=[aft])
-                    return
+                    return func.time_print(f"貼圖新增: {aft.name}")
             
             for bef in before:
                 if bef not in after:
@@ -210,9 +204,8 @@ class log(MyCog):
                     embed.add_field(name="相關表符", value=emoji, inline=True)
                     embed.add_field(name="簡介", value=bef.description, inline=False)
 
-                    func.time_print("貼圖刪除")
                     await self.guild_log_channel.send(embed=embed)
-                    return
+                    return func.time_print(f"貼圖刪除: {bef.name}")
                 
             embed = discord.Embed(title="貼圖編輯", timestamp=t.datetime.now(), color=0x00DB00)
 
@@ -233,9 +226,8 @@ class log(MyCog):
                         embed.add_field(name="原始簡介", value=bef.description, inline=False)
                         embed.add_field(name="更新簡介", value=aft.description, inline=False)
 
-                    func.time_print("貼圖編輯")
                     await self.guild_log_channel.send(embed=embed, stickers=[aft])
-                    return
+                    return func.time_print(f"貼圖編輯: {aft.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_stickers_update", e)
@@ -247,7 +239,7 @@ class log(MyCog):
             embed = discord.Embed(title="身份組創建", description=role.mention, timestamp=t.datetime.now(), color=0x0000E3)
             embed.add_field(name="身份組名稱", value=role.name, inline=False)
             self.guild_log_channel.send(embed=embed)
-            func.time_print("身份組創建")
+            func.time_print(f"身份組創建: {role.name}")
 
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_role_create", e)
@@ -259,7 +251,7 @@ class log(MyCog):
             embed = discord.Embed(title="身份組刪除", description=role.mention, timestamp=t.datetime.now(), color=0x0000E3)
             embed.add_field(name="身份組名稱", value=role.name, inline=False)
             self.guild_log_channel.send(embed=embed)
-            func.time_print("身份組刪除")
+            func.time_print(f"身份組刪除: {role.name}")
         
         except Exception as e:
             await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_role_delete", e)
@@ -271,12 +263,10 @@ class log(MyCog):
             embeds = []
 
             if before.nick != after.nick:
-
                 embed1 = discord.Embed(title="伺服器暱稱更新", description=before.mention, timestamp=t.datetime.now(), color=0x5A5AAD)
                 embed1.set_author(name=before.name, icon_url=before.display_avatar.url)
                 embed1.add_field(name="原始暱稱", value=before.nick, inline=False)
                 embed1.add_field(name="更新暱稱", value=after.nick, inline=False)
-
                 embeds.append(embed1)
 
             if before.roles != after.roles:
@@ -286,26 +276,20 @@ class log(MyCog):
 
                 for after_role in after.roles:
                     if after_role not in before.roles:
-
                         embed2.add_field(name="新增", value=after_role.mention, inline=False)
-
-                        func.time_print(f"身份組新增:{after_role} 成員:{before}")
+                        func.time_print(f"身份組新增: {after_role} | 成員: {before}")
 
                 for before_role in before.roles:
                     if before_role not in after.roles:
-
                         embed2.add_field(name="移除", value=before_role.mention, inline=False)
-                        
-                        func.time_print(f"身份組移除:{before_role} 成員:{before}")
+                        func.time_print(f"身份組移除: {before_role} | 成員: {before}")
 
                 embeds.append(embed2)
 
             if before.guild_avatar != after.guild_avatar:
-
                 embed3 = discord.Embed(title="伺服器頭像更新", description=before.mention, timestamp=t.datetime.now(), color=0x5A5AAD)
                 embed3.set_author(name=before.name, icon_url=before.display_avatar.url)
                 embed3.set_thumbnail(url=after.display_avatar.url)
-
                 embeds.append(embed3)
 
             if embeds:
@@ -321,29 +305,23 @@ class log(MyCog):
             embeds = []
 
             if before.name != after.name:
-
                 embed1 = discord.Embed(title="使用者名稱更新", description=before.mention, timestamp=t.datetime.now(), color=0xAE57A4)
                 embed1.set_author(name=before.name, icon_url=before.display_avatar.url)
                 embed1.add_field(name="原始名稱", value=before.name, inline=False)
                 embed1.add_field(name="更新名稱", value=after.name, inline=False)
-
                 embeds.append(embed1)
 
             if before.global_name != after.global_name:
-
                 embed2 = discord.Embed(title="顯示名稱更新", description=before.mention, timestamp=t.datetime.now(), color=0xAE57A4)
                 embed2.set_author(name=before.name, icon_url=before.display_avatar.url)
                 embed2.add_field(name="原始名稱", value=before.global_name, inline=False)
                 embed2.add_field(name="更新名稱", value=after.global_name, inline=False)
-
                 embeds.append(embed2)
 
             if before.avatar != after.avatar:
-
                 embed3 = discord.Embed(title="頭像更新", description=before.mention, timestamp=t.datetime.now(), color=0xAE57A4)
                 embed3.set_author(name=before.name, icon_url=before.display_avatar.url)
                 embed3.set_thumbnail(url=after.display_avatar.url)
-
                 embeds.append(embed3)
 
             if embeds:
