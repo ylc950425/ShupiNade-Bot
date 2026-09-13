@@ -73,7 +73,7 @@
 | 影片數里程碑 | 每達 100 支影片時通知 |
 | 總觀看數里程碑 | 每達 1000 萬次時通知 |
 | 影片觀看數追蹤 | 追蹤清單中的影片每超過 10 萬次通知一次 |
-| 直播聊天室監控 | 偵測 Hololive 成員、認證帳號或版主留言，套用表符對應後轉發至 Discord |
+| 直播聊天室監控 | 偵測目標頻道清單（Hololive／にじさんじ 等）成員或版主留言，套用表符對應後轉發至 Discord |
 
 ### 訊息功能 (`message.py`)
 - **防洗頻**：
@@ -98,6 +98,7 @@
 ```
 /
 ├── app.py                    # Bot 入口點，含終端機 load/unload/reload 指令
+├── requirements.txt          # Python 相依套件清單
 ├── .env                      # BOT_TOKEN 與 YOUTUBE_API_KEY
 ├── Define/
 │   ├── Classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
@@ -136,7 +137,7 @@ pip install -r requirements.txt
 或手動安裝：
 
 ```bash
-pip install discord.py python-dotenv pytchat emoji PyNaCl
+pip install discord.py python-dotenv pytchat httpx emoji PyNaCl
 ```
 
 | 套件 | 用途 |
@@ -144,6 +145,7 @@ pip install discord.py python-dotenv pytchat emoji PyNaCl
 | `discord.py` | Discord Bot 框架（內含 `aiohttp`，供 API 請求使用） |
 | `python-dotenv` | 從 `.env` 讀取 Token 與 API 金鑰 |
 | `pytchat` | 讀取 YouTube 直播聊天室 |
+| `httpx` | 供 pytchat 聊天室監測使用的 HTTP 客戶端（程式中自訂相容處理） |
 | `emoji` | 驗證 Unicode 表符格式 |
 | `PyNaCl` | 語音頻道連線相依套件（discord.py 語音功能需要） |
 
@@ -298,12 +300,12 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
     "freechat_video_id": ["不追蹤的影片 ID（如 Free Chat 台）"],
     "playlist_video_id": [],  // 最近 20 筆已處理過的影片 ID，由程式自動維護
     "streams": [],            // 正在追蹤的直播／待機室，由程式自動維護
-    "views_check": [          // 觀看數追蹤清單，可透過 /youtube video-views 管理
+    "views_check": [          // 觀看數追蹤清單，可透過 /youtube video-views-tracker 管理
         { "name": "影片名稱", "id": "影片ID", "views": 上次記錄觀看數 }
     ],
-    "emoji": [                // YouTube 表符與 Discord 表符的對應表
-        { "yt": "YouTube 表符 Regex", "dc": "Discord 表符" }
-    ],
+    "emoji": {                // YouTube 表符與 Discord 表符的對應表（純字串替換）
+        "YouTube 表符文字": "Discord 表符"
+    },
     "channel_chat_live_title": {
         "live": "直播中時的討論頻道名稱",
         "nolive": "無直播時的討論頻道名稱"
@@ -360,7 +362,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 |------|------|
 | `/youtube add-video <url>` | 手動加入影片／待機室／直播至監控清單 |
 | `/youtube show-streams` | 顯示目前所有追蹤中的直播台 |
-| `/youtube video-views` | 開啟影片觀看數追蹤設定面板（新增／刪除） |
+| `/youtube video-views-tracker` | 開啟影片觀看數追蹤設定面板（新增／刪除） |
 | `/youtube get-thumbnail <url>` | 取得 YouTube 影片封面圖 |
 
 #### `/settings` — 伺服器設定（管理員限定）
@@ -375,7 +377,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 |------|------|
 | `/message send <頻道> <訊息內容>` | 以 Bot 身份發送訊息至指定頻道 |
 | `/message edit <訊息連結> <訊息內容>` | 編輯 Bot 發送過的訊息 |
-| `/message credit <圖片連結> <作者> <來源連結> [備註]` | 發送表符出處 Embed |
+| `/message emoji-credit <圖片連結> <作者> <來源連結> [備註]` | 發送表符出處 Embed |
 
 #### `/voice-channel` — 語音頻道
 
