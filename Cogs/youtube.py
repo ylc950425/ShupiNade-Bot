@@ -10,10 +10,8 @@ from pytchat import LiveChatAsync
 import asyncio
 import re
 import os
-from typing import Literal
 import hashlib
 from dotenv import load_dotenv
-import os
 import httpx
 
 
@@ -719,22 +717,16 @@ class youtube(MyCog):
     def __init__(self, bot):
         super().__init__(bot)
         self.log = youtube_log(bot)
-        self.livechat_id_list = []
-        self.livechat_check = None
         self.livechat_dict: dict[str, asyncio.Task] = {}
 
     async def cog_load(self):
         try:
             # 啟動youtube頻道監控任務
-            self.minutes_check.start()
-            self.seconds_check.start()
+            self.minutes_task.start()
+            self.seconds_task.start()
 
-            # 載入youtube.py時, 如果有直播中的台, 重新載入聊天室監測
-            # if youtube_data['streams']:
-                # self.livechat_id_list = [s['id'] for s in youtube_data['streams']]
-                # self.livechat_check = self.bot.loop.create_task(self.livechat(self.livechat_id_list))
             for stream in youtube_data['streams']:
-                await self.livechat_create_new(stream['id'])
+                await self.livechat_create(stream['id'])
 
         except Exception as e:
             await self.report_error(e)
@@ -742,12 +734,9 @@ class youtube(MyCog):
     async def cog_unload(self):
         try:
             # 結束youtube頻道監控任務
-            self.minutes_check.cancel()
-            self.seconds_check.cancel()
+            self.minutes_task.cancel()
+            self.seconds_task.cancel()
 
-            # 卸載youtube.py時, 如果有直播中的台, 關閉正在執行的聊天室監測
-            # if self.livechat_check:
-            #     self.livechat_check.cancel()
             for video_id in list(self.livechat_dict.keys()):
                 await self.livechat_terminate(video_id)
                 
@@ -755,6 +744,7 @@ class youtube(MyCog):
             await self.report_error(e)
 
 
+    # 獲取頻道影片清單
     async def get_playlist_data(self) -> list:
         try:
             url = "https://www.googleapis.com/youtube/v3/playlistItems"
@@ -777,7 +767,8 @@ class youtube(MyCog):
         except Exception as e:
             await self.report_error(e)
             return []
-        
+
+    # 獲取影片資訊
     async def get_video_data(self, video_id: str) -> list | None:
         try:
             url = "https://www.googleapis.com/youtube/v3/videos"
@@ -800,6 +791,7 @@ class youtube(MyCog):
             await self.report_error(e)
             return None
 
+    # 獲取頻道資訊
     async def get_channel_data(self) -> list | None:
         try:
             url = "https://www.googleapis.com/youtube/v3/channels"
@@ -822,74 +814,8 @@ class youtube(MyCog):
             await self.report_error(e)
             return None
 
-    # 檢查新影片的類型
-    async def new_video_check(self, video_id: str) -> bool | None:
-        try:
-            global youtube_data_dirty
 
-            # 如果影片已經在清單內或是為freechat台
-            if video_id in youtube_data['playlist_video_id'] or video_id in youtube_data['freechat_video_id']:
-                return False
-
-            # 獲取影片資料、確認是否為空清單
-            if not (video_data_list := await self.get_video_data(video_id)):
-                return None
-            video_data = video_data_list[0]
-
-            # 影片類型為普通影片
-            if video_data['snippet']['liveBroadcastContent'] == "none" and "liveStreamingDetails" not in video_data:
-                await self.log.video(video_data)
-                func.time_print(f"YouTube影片({video_id}): 影片上傳")
-            
-            # 影片類型為直播
-            else:
-                etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
-                await self.save_thumbnail(video_id, file_bytes)
-
-                stream_item = {
-                    "id": video_id,
-                    "start_check": False,
-                    "live": False,
-                    "start_time": video_data['liveStreamingDetails']['scheduledStartTime'],
-                    "title": video_data['snippet']['title'],
-                    "description": video_data['snippet']['description'],
-                    "thumbnail": {
-                        "url": get_thumbnail_url(video_data),
-                        "hash": new_hash,
-                        "etag": etag
-                    }
-                }
-
-                # 直播待機室
-                if video_data['snippet']['liveBroadcastContent'] == "upcoming" and "liveStreamingDetails" in video_data:
-                    await self.log.upcoming(video_data, stream_item['start_time'])
-                    func.time_print(f"YouTube影片({video_id}): 待機室上傳")
-
-                # 已經開始的直播
-                elif video_data['snippet']['liveBroadcastContent'] == "live" and "liveStreamingDetails" in video_data:
-                    stream_item['live'] = True
-                    await self.log.stream_start(video_data)
-                    func.time_print(f"YouTube影片({video_id}): 突襲直播")
-
-                youtube_data['streams'].append(stream_item)
-
-                # 創建聊天室監測
-                # await self.livechat_create(video_id, "append")
-                await self.livechat_create_new(video_id)
-
-            # 將影片ID加到清單內
-            youtube_data['playlist_video_id'].append(video_id)
-            if len(youtube_data['playlist_video_id']) > 20:
-                del youtube_data['playlist_video_id'][0]
-            youtube_data_dirty = True
-
-            return True
-
-        except Exception as e:
-            await self.report_error(e)
-            return None
-
-
+    # 獲取影片封面圖資料
     async def get_thumbnail_data(self, video_data: dict):
         try:
             thumbnail_url = get_thumbnail_url(video_data)
@@ -909,6 +835,7 @@ class youtube(MyCog):
             await self.report_error(e)
             return None, None, None
 
+    # 比較新舊封面圖
     async def compare_thumbnail(self, video_data: dict, old_thumbnail_data: dict):
         try:
             etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
@@ -930,6 +857,7 @@ class youtube(MyCog):
             await self.report_error(e)
             return False
 
+    # 儲存封面圖
     async def save_thumbnail(self, video_id: str, file_bytes: bytes):
         try:
             if not file_bytes:
@@ -938,7 +866,8 @@ class youtube(MyCog):
                 file.write(file_bytes)
         except Exception as e:
             await self.report_error(e)
-    
+
+    # 刪除封面圖
     async def delete_thumbnail(self, video_id: str):
         try:
             os.remove(f"image/{video_id}.jpg")
@@ -946,6 +875,7 @@ class youtube(MyCog):
             await self.report_error(e)
 
 
+    # 檢查影片觀看數
     async def views_check(self):
         global youtube_data_dirty
         try:
@@ -977,6 +907,7 @@ class youtube(MyCog):
         except Exception as e:
             await self.report_error(e)
 
+    # 檢查頻道資訊
     async def channel_check(self):
         global youtube_data_dirty
         try:
@@ -1045,8 +976,214 @@ class youtube(MyCog):
         except Exception as e:
             await self.report_error(e)
 
+    # 檢查頻道是否有新影片
+    async def playlist_check(self):
+        try:
+            playlist_data = await self.get_playlist_data()
+            for video in reversed(playlist_data):
+                await self.new_video_check(video['contentDetails']['videoId'])
+        except Exception as e:
+            await self.report_error(e)
 
-    async def livechat_new(self, video_id: str):
+    # 檢查新影片的類型
+    async def new_video_check(self, video_id: str) -> bool | None:
+        try:
+            global youtube_data_dirty
+
+            # 如果影片已經在清單內或是為freechat台
+            if video_id in youtube_data['playlist_video_id'] or video_id in youtube_data['freechat_video_id']:
+                return False
+
+            # 獲取影片資料、確認是否為空清單
+            if not (video_data_list := await self.get_video_data(video_id)):
+                return None
+            video_data = video_data_list[0]
+
+            # 影片類型為普通影片
+            if video_data['snippet']['liveBroadcastContent'] == "none" and "liveStreamingDetails" not in video_data:
+                await self.log.video(video_data)
+                func.time_print(f"YouTube影片({video_id}): 影片上傳")
+            
+            # 影片類型為直播
+            else:
+                etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
+                await self.save_thumbnail(video_id, file_bytes)
+
+                stream_item = {
+                    "id": video_id,
+                    "start_check": False,
+                    "live": False,
+                    "start_time": video_data['liveStreamingDetails']['scheduledStartTime'],
+                    "title": video_data['snippet']['title'],
+                    "description": video_data['snippet']['description'],
+                    "thumbnail": {
+                        "url": get_thumbnail_url(video_data),
+                        "hash": new_hash,
+                        "etag": etag
+                    }
+                }
+
+                # 直播待機室
+                if video_data['snippet']['liveBroadcastContent'] == "upcoming" and "liveStreamingDetails" in video_data:
+                    await self.log.upcoming(video_data, stream_item['start_time'])
+                    func.time_print(f"YouTube影片({video_id}): 待機室上傳")
+
+                # 已經開始的直播
+                elif video_data['snippet']['liveBroadcastContent'] == "live" and "liveStreamingDetails" in video_data:
+                    stream_item['live'] = True
+                    await self.log.stream_start(video_data)
+                    func.time_print(f"YouTube影片({video_id}): 突襲直播")
+
+                youtube_data['streams'].append(stream_item)
+
+                # 創建聊天室監測
+                await self.livechat_create(video_id)
+
+            # 將影片ID加到清單內
+            youtube_data['playlist_video_id'].append(video_id)
+            if len(youtube_data['playlist_video_id']) > 20:
+                del youtube_data['playlist_video_id'][0]
+            youtube_data_dirty = True
+
+            return True
+
+        except Exception as e:
+            await self.report_error(e)
+            return None
+
+    # 檢查直播台變化
+    async def streams_check(self):
+        try:
+            global youtube_data_dirty
+
+            # 把現有的待機台ID集中在一個字串內
+            stream_id_string = ",".join(stream['id'] for stream in youtube_data['streams'])
+            # 獲取待機台資料、確認是否為空清單
+            if (video_data_list := await self.get_video_data(stream_id_string)) is None:
+                return
+
+            # 逐一檢查待機台
+            for stream in list(youtube_data['streams']):
+                video_id = stream['id']
+
+                # 獲取對應ID的api資料
+                video_data = next((vid for vid in video_data_list if vid['id'] == video_id), {})
+
+                # 如果無法獲取影片資料, 判定為影片刪除
+                if not video_data:
+                    youtube_data['playlist_video_id'] = [
+                        vid for vid in youtube_data['playlist_video_id'] if vid != video_id
+                    ]
+                    youtube_data['streams'].remove(stream)
+                    youtube_data_dirty = True
+
+                    func.time_print(f"YouTube影片({video_id}): 刪除/私人")
+
+                    await self.delete_thumbnail(video_id)
+                    await self.livechat_terminate(video_id)
+                    continue
+
+                # 偵測開始直播時間變更
+                if video_data['liveStreamingDetails']['scheduledStartTime'] != stream['start_time']:
+                    old_start_time = stream['start_time']
+                    stream['start_time'] = video_data['liveStreamingDetails']['scheduledStartTime']
+                    youtube_data_dirty = True
+
+                    await self.log.time(video_data, old_start_time)
+                    func.time_print(f"YouTube影片({video_id}): 開台時間變更")
+
+                # 偵測標題變更
+                if video_data['snippet']['title'] != stream['title']:
+                    old_title = stream['title']
+                    stream['title'] = video_data['snippet']['title']
+                    youtube_data_dirty = True
+
+                    await self.log.title(video_data, old_title)
+                    func.time_print(f"YouTube影片({video_id}): 標題變更")
+
+                # 偵測封面圖變更
+                if await self.compare_thumbnail(video_data, stream['thumbnail']):
+                    youtube_data_dirty = True
+
+                    await self.log.thumbnail(video_data)
+                    func.time_print(f"YouTube影片({video_id}): 封面圖變更")
+
+                # 如果紀錄狀態為直播中
+                if stream['live']:
+                    # 偵測直播是否結束
+                    if video_data['snippet']['liveBroadcastContent'] == "none":
+                        youtube_data['streams'].remove(stream)
+                        youtube_data_dirty = True
+
+                        await self.log.stream_end(video_data)
+                        func.time_print(f"YouTube影片({video_id}): 直播結束")
+
+                        await self.delete_thumbnail(video_id)
+                        await self.livechat_terminate(video_id)
+
+                # 如果紀錄狀態為直播前
+                else:
+                    start_UTCtime = t.datetime.strptime(stream['start_time'], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=t.timezone.utc)
+                    now_UTCtime = t.datetime.now(t.timezone.utc)
+                    time_difference = start_UTCtime - now_UTCtime
+
+                    # 如果已經開始頻繁檢查開台
+                    if stream['start_check']:
+                        # 如果表定開台時間1小時後還沒開台, 或是開始檢查後開台時間延後到範圍外, 停止檢查
+                        if time_difference < t.timedelta(hours=-1) or time_difference > t.timedelta(minutes=30):
+                            stream['start_check'] = False
+                            youtube_data_dirty = True
+
+                            func.time_print(f"YouTube影片({video_id}): 停止頻繁檢查開台")
+
+                    # 還沒開始頻繁檢查開台
+                    else:
+                        # 表定開台時間30分鐘前切換至頻繁檢查開台
+                        if time_difference < t.timedelta(minutes=30) and not time_difference < t.timedelta(hours=-1):
+                            stream['start_check'] = True
+                            youtube_data_dirty = True
+
+                            func.time_print(f"YouTube影片({video_id}): 開始頻繁檢查開台")
+
+                        # 如果在表定開台時間30分鐘前就開始直播, 紀錄狀態
+                        elif video_data['snippet']['liveBroadcastContent'] == "live":
+                            stream['start_check'] = False
+                            stream['live'] = True
+                            youtube_data_dirty = True
+
+                            await self.log.stream_start(video_data)
+                            func.time_print(f"YouTube影片({video_id}): 直播開始-2")
+                            
+        except Exception as e:
+            await self.report_error(e)
+
+    # 檢查開台狀態
+    async def live_check(self):
+        try:
+            for stream in list(youtube_data['streams']):
+                if stream['start_check']:
+                    video_id = stream['id']
+
+                    # 獲取待機台資料、確認是否為空清單
+                    if not (video_data_list := (await self.get_video_data(video_id))):
+                        continue
+                    video_data = video_data_list[0]
+
+                    # 檢查直播狀態
+                    if video_data['snippet']['liveBroadcastContent'] == "live":
+                        await self.log.stream_start(video_data)
+                        func.time_print(f"YouTube影片({video_id}): 直播開始-1")
+
+                        stream['start_check'] = False
+                        stream['live'] = True
+                        func.write_json("youtube_data", youtube_data)
+
+        except Exception as e:
+            await self.report_error(e)
+
+
+    # 聊天室監測
+    async def livechat(self, video_id: str):
 
         async def chatdata_processor(chatdata):
             try:
@@ -1076,6 +1213,7 @@ class youtube(MyCog):
 
             except Exception as e:
                 await self.report_error(e)
+
         try:
             while True:
                 livechat = None
@@ -1116,15 +1254,17 @@ class youtube(MyCog):
             self.livechat_dict.pop(video_id, None)
             func.time_print(f"YouTube聊天室監測({video_id}): 結束")
 
-    async def livechat_create_new(self, video_id: str):
+    # 創建聊天室監測
+    async def livechat_create(self, video_id: str):
         try:
             # 防止重複建立
             if video_id in self.livechat_dict:
                 return
-            self.livechat_dict[video_id] = self.bot.loop.create_task(self.livechat_new(video_id))
+            self.livechat_dict[video_id] = self.bot.loop.create_task(self.livechat(video_id))
         except Exception as e:
             await self.report_error(e)
 
+    # 終止聊天室監測
     async def livechat_terminate(self, video_id: str):
         try:
             if target := self.livechat_dict.pop(video_id, None):
@@ -1133,187 +1273,17 @@ class youtube(MyCog):
             await self.report_error(e)
         
 
-    async def livechat(self, video_id_list: list[str]):
-        live_chat_list = [pytchat.create(vid) for vid in video_id_list]
-        
-        while True:
-            for count, video_id in enumerate(video_id_list):
-                try:
-                    if live_chat_list[count].is_alive():
-                        chatdata = live_chat_list[count].get().sync_items()
-                        if chatdata:
-                            for chat in chatdata:
-
-                                if chat.author.channelId == "UC97104KkGIEPvOYABW-3I0Q":
-                                    func.time_print(f"測試者留言 https://youtu.be/{video_id}")
-
-                                elif chat.author.isChatModerator or chat.author.channelId in channel_ids:
-
-                                    func.time_print(f"成員留言 https://youtu.be/{video_id}")
-                                    # title = get_video_data(video_id)[0]['snippet']['title']
-
-                                    channel_chat_live = self.guild.get_channel(settings['id']['channel']['chat']['stream'])
-
-                                    chat_message: str = chat.message
-                                    for yt, dc in youtube_data['emoji'].items():
-                                        chat_message = chat_message.replace(yt, dc)
-
-                                    embed = discord.Embed(description=chat_message, color=0xFF0080, timestamp=t.datetime.now())
-                                    embed.set_author(name=chat.author.name, url=chat.author.channelUrl, icon_url=chat.author.imageUrl)
-                                    embed.set_footer(text=video_id)
-
-                                    await channel_chat_live.send(embed=embed)
-
-                    else:
-                        func.time_print("live_chat不存在")
-                        await asyncio.sleep(1)
-                        live_chat_list[count] = pytchat.create(video_id)
-
-                except Exception as e:
-                    await self.report_error(e)
-                    await asyncio.sleep(5)
-                    live_chat_list[count] = pytchat.create(video_id)
-
-                await asyncio.sleep(0.5)
-
-    async def livechat_create(self, video_id: str, mode: Literal["append", "remove"]):
-        try:
-            if mode == "append":
-                self.livechat_id_list.append(video_id)
-            elif mode == "remove":
-                self.livechat_id_list.remove(video_id)
-
-            if self.livechat_check:
-                self.livechat_check.cancel()
-
-            if self.livechat_id_list:
-                self.livechat_check = self.bot.loop.create_task(self.livechat(self.livechat_id_list))
-                func.time_print(f"聊天室監測創建 {self.livechat_id_list}")
-            else:
-                self.livechat_check = None
-                func.time_print(f"聊天室監測結束 {video_id}")
-
-        except Exception as e:
-            await self.report_error(e)
-
-
     @tasks.loop(minutes=1)
-    async def minutes_check(self):
+    async def minutes_task(self):
         global youtube_data_dirty
         try:
-            # 獲取頻道的全體播放清單、檢查是否為新影片
-            playlist_data = await self.get_playlist_data()
-            for video in reversed(playlist_data):
-                await self.new_video_check(video['contentDetails']['videoId'])
+            await self.playlist_check()
 
-            # 如果有直播台存在
             if youtube_data['streams']:
+                await self.streams_check()
 
-                # 把現有的待機台ID集中在一個字串內
-                stream_id_string = ",".join(stream['id'] for stream in youtube_data['streams'])
-                # 獲取待機台資料、確認是否為空清單
-                if (video_data_list := await self.get_video_data(stream_id_string)) is None:
-                    return
-
-                # 逐一檢查待機台
-                for stream in list(youtube_data['streams']):
-                    video_id = stream['id']
-
-                    # 獲取對應ID的api資料
-                    video_data = next((vid for vid in video_data_list if vid['id'] == video_id), {})
-
-                    # 如果無法獲取影片資料, 判定為影片刪除
-                    if not video_data:
-                        youtube_data['playlist_video_id'] = [
-                            vid for vid in youtube_data['playlist_video_id'] if vid != video_id
-                        ]
-                        youtube_data['streams'].remove(stream)
-                        youtube_data_dirty = True
-
-                        func.time_print(f"YouTube影片({video_id}): 刪除/私人")
-
-                        await self.delete_thumbnail(video_id)
-                        # await self.livechat_create(video_id, "remove")
-                        await self.livechat_terminate(video_id)
-                        continue
-
-                    # 偵測開始直播時間變更
-                    if video_data['liveStreamingDetails']['scheduledStartTime'] != stream['start_time']:
-                        old_start_time = stream['start_time']
-                        stream['start_time'] = video_data['liveStreamingDetails']['scheduledStartTime']
-                        youtube_data_dirty = True
-
-                        await self.log.time(video_data, old_start_time)
-                        func.time_print(f"YouTube影片({video_id}): 開台時間變更")
-
-                    # 偵測標題變更
-                    if video_data['snippet']['title'] != stream['title']:
-                        old_title = stream['title']
-                        stream['title'] = video_data['snippet']['title']
-                        youtube_data_dirty = True
-
-                        await self.log.title(video_data, old_title)
-                        func.time_print(f"YouTube影片({video_id}): 標題變更")
-
-                    # 偵測封面圖變更
-                    if await self.compare_thumbnail(video_data, stream['thumbnail']):
-                        youtube_data_dirty = True
-
-                        await self.log.thumbnail(video_data)
-                        func.time_print(f"YouTube影片({video_id}): 封面圖變更")
-
-                    # 如果紀錄狀態為直播中
-                    if stream['live']:
-                        # 偵測直播是否結束
-                        if video_data['snippet']['liveBroadcastContent'] == "none":
-                            youtube_data['streams'].remove(stream)
-                            youtube_data_dirty = True
-
-                            await self.log.stream_end(video_data)
-                            func.time_print(f"YouTube影片({video_id}): 直播結束")
-
-                            await self.delete_thumbnail(video_id)
-                            # await self.livechat_create(video_id, "remove")
-                            await self.livechat_terminate(video_id)
-
-                    # 如果紀錄狀態為直播前
-                    else:
-                        start_UTCtime = t.datetime.strptime(stream['start_time'], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=t.timezone.utc)
-                        now_UTCtime = t.datetime.now(t.timezone.utc)
-                        time_difference = start_UTCtime - now_UTCtime
-
-                        # 如果已經開始頻繁檢查開台
-                        if stream['start_check']:
-                            # 如果表定開台時間1小時後還沒開台, 或是開始檢查後開台時間延後到範圍外, 停止檢查
-                            if time_difference < t.timedelta(hours=-1) or time_difference > t.timedelta(minutes=30):
-                                stream['start_check'] = False
-                                youtube_data_dirty = True
-
-                                func.time_print(f"YouTube影片({video_id}): 停止頻繁檢查開台")
-
-
-                        # 還沒開始頻繁檢查開台
-                        else:
-                            # 表定開台時間30分鐘前切換至頻繁檢查開台
-                            if time_difference < t.timedelta(minutes=30) and not time_difference < t.timedelta(hours=-1):
-                                stream['start_check'] = True
-                                youtube_data_dirty = True
-
-                                func.time_print(f"YouTube影片({video_id}): 開始頻繁檢查開台")
-
-                            # 如果在表定開台時間30分鐘前就開始直播, 紀錄狀態
-                            elif video_data['snippet']['liveBroadcastContent'] == "live":
-                                stream['start_check'] = False
-                                stream['live'] = True
-                                youtube_data_dirty = True
-
-                                await self.log.stream_start(video_data)
-                                func.time_print(f"YouTube影片({video_id}): 直播開始-2")
-
-            # 檢查頻道的狀態資訊
             await self.channel_check()
 
-            # 檢查有紀錄在清單內的影片的觀看次數
             if youtube_data['views_check']:
                 await self.views_check()
 
@@ -1325,30 +1295,12 @@ class youtube(MyCog):
         except Exception as e:
             await self.report_error(e)
 
-
     @tasks.loop(seconds=5)
-    async def seconds_check(self):
+    async def seconds_task(self):
         try:
             # 如果有直播台存在且為頻繁檢查狀態
             if youtube_data['streams']:
-
-                for stream in list(youtube_data['streams']):
-                    if stream['start_check']:
-                        video_id = stream['id']
-
-                        # 獲取待機台資料、確認是否為空清單
-                        if not (video_data_list := (await self.get_video_data(video_id))):
-                            continue
-                        video_data = video_data_list[0]
-
-                        # 檢查直播狀態
-                        if video_data['snippet']['liveBroadcastContent'] == "live":
-                            await self.log.stream_start(video_data)
-                            func.time_print(f"YouTube影片({video_id}): 直播開始-1")
-
-                            stream['start_check'] = False
-                            stream['live'] = True
-                            func.write_json("youtube_data", youtube_data)
+                await self.live_check()
 
         except Exception as e:
             await self.report_error(e)
