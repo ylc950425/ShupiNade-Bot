@@ -99,8 +99,7 @@ class Dice(MyView):
                 }
             )
             if len(self.result_log) > 100:
-                del self.result_log[0]
-                # self.result_log.pop(0)
+                self.result_log.pop(0)
 
             embed = interaction.message.embeds[0].clear_fields()
             embed.description = f"你總共擲了 {self.roll_count} 次"

@@ -313,7 +313,7 @@ channel_ids = {
 }
 
 
-def get_thumbnail_url(video_data: dict):#
+def get_thumbnail_url(video_data: dict):
     if "maxres" in video_data['snippet']['thumbnails']:
         return video_data['snippet']['thumbnails']['maxres']['url']
 
@@ -1199,7 +1199,6 @@ class youtube(MyCog):
                     elif chat.author.isChatModerator or chat.author.channelId in channel_ids:
                     
                         func.time_print(f"YouTube聊天室監測({video_id}): 目標成員留言")
-                        # title = get_video_data(video_id)[0]['snippet']['title']
 
                         chat_message: str = chat.message
                         for yt, dc in youtube_data['emoji'].items():

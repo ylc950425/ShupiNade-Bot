@@ -1,5 +1,4 @@
-import discord
-from discord.ext import commands, tasks
+from discord.ext import tasks
 from Define.Classes import MyBot, MyCog
 import Define.Functions as func
 import datetime as t
@@ -75,7 +74,6 @@ class task(MyCog):
                 sticker = await self.guild.fetch_sticker(1363951780332961933)
                 await self.lobby_channel.send(stickers=[sticker])
                 await self.lobby_channel.send(content="<:6_knd_monday2:1317852457619034173>")
-                # await channel_chat.send(content="明日は月曜日～♫ 月曜日～♫\nるんるん♪ るんるん♪ 月曜日♫")
 
         except Exception as e:
             await self.report_error(e)
