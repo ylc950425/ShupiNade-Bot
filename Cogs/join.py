@@ -21,7 +21,7 @@ class join(MyCog):
             name = member_counter_str.format(member_count=self.guild.member_count)
             await self.guild.get_channel(settings['id']['channel']['member_count']).edit(name=name)
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.count", e)
+            await self.report_error(e)
 
     async def welcome(self, member: discord.Member):
         try:
@@ -29,7 +29,7 @@ class join(MyCog):
             await self.guild.get_channel(settings['id']['channel']['welcome']).send(content=message)
             func.time_print(f"成員加入伺服器: {member.name} | 伺服器人數: {self.guild.member_count}")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.welcome", e)
+            await self.report_error(e)
 
     async def leave(self, member: discord.Member):
         try:
@@ -52,7 +52,7 @@ class join(MyCog):
             func.time_print(f"成員退出伺服器: {member.name} | 伺服器人數: {self.guild.member_count}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.leave", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -68,7 +68,7 @@ class join(MyCog):
             await self.welcome(member)
             
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_member_join", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -84,7 +84,7 @@ class join(MyCog):
             await self.leave(member)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_member_remove", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

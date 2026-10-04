@@ -4,6 +4,7 @@ import Define.Functions as func
 import os
 from pathlib import Path
 import aiohttp
+import sys
 
 
 settings = func.read_json("settings")
@@ -57,10 +58,12 @@ class MyCog(commands.Cog):
     def __init__(self, bot: MyBot):
         self.bot = bot
 
-    async def report_error(self, file_path: str, function_name: str, exception: Exception):
-        path = Path(file_path)
-        func.time_print(f"Error: {path.stem}.{function_name}\n{exception}")
-        await self.panel_channel.send(f"Error: {path.stem}.{function_name}")
+    async def report_error(self, exception_message: Exception):
+        code = sys._getframe(1).f_code
+        path = Path(code.co_filename)
+        method_path = f"{path.stem}.{code.co_qualname}"
+        func.time_print(f"Error: {method_path}\n{exception_message}")
+        await self.panel_channel.send(f"Error: {method_path}")
 
 
 class MyView(discord.ui.View):
@@ -75,13 +78,17 @@ class MyView(discord.ui.View):
         else:
             await interaction.response.send_message(content="你不是此指令的使用者，無法使用按鈕", ephemeral=True)
             return False
-        
-    def report_error(self, file_path: str, function_name: str, exception: Exception):
-        path = Path(file_path)
-        func.time_print(f"Error: {path.stem}.{function_name}\n{exception}")
+
+    def report_error(self, exception_message: Exception):
+        code = sys._getframe(1).f_code
+        path = Path(code.co_filename)
+        method_path = f"{path.stem}.{code.co_qualname}"
+        func.time_print(f"Error: {method_path}\n{exception_message}")
 
 
 class MyModal(discord.ui.Modal):
-    def report_error(self, file_path: str, function_name: str, exception: Exception):
-        path = Path(file_path)
-        func.time_print(f"Error: {path.stem}.{function_name}\n{exception}")
+    def report_error(self, exception_message: Exception):
+        code = sys._getframe(1).f_code
+        path = Path(code.co_filename)
+        method_path = f"{path.stem}.{code.co_qualname}"
+        func.time_print(f"Error: {method_path}\n{exception_message}")

@@ -1,7 +1,7 @@
 import discord
 from discord import ui, app_commands, Interaction
 from discord.ext import commands
-from Define.Classes import MyBot, MyCog
+from Define.Classes import MyBot, MyCog, MyView, MyModal
 from Define.CommandsGroup import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
 import Define.Functions as func
 import emoji
@@ -12,9 +12,9 @@ settings = func.read_json("settings")
 
 
 # 服務台確認面板
-class ReportCheckView(ui.View):
-    def __init__(self, *, timeout = 180, report_channel: discord.TextChannel):
-        super().__init__(timeout=timeout)
+class ReportCheckView(MyView):
+    def __init__(self, *, timeout = 180, report_channel: discord.TextChannel, user_id: int):
+        super().__init__(timeout=timeout, user_id=user_id)
         self.report_channel = report_channel
         
     async def create_report_thread(self, interaction: discord.Interaction,  thread_name: str | None = None):
@@ -52,9 +52,9 @@ class ReportCheckView(ui.View):
         await self.create_report_thread(interaction)
 
 # 身份組領取設定面板
-class ReactionRoleView(ui.View):
-    def __init__(self, *, timeout = 180, bot: commands.Bot):
-        super().__init__(timeout=timeout)
+class ReactionRoleView(MyView):
+    def __init__(self, *, timeout = 180, bot: commands.Bot, user_id: int):
+        super().__init__(timeout=timeout, user_id=user_id)
         self.bot = bot
 
     @ui.button(label="新增", row=0, style=discord.ButtonStyle.green)
@@ -62,17 +62,17 @@ class ReactionRoleView(ui.View):
         try:
             await interaction.response.send_modal(ReactionRoleAddModal(bot=self.bot))
         except Exception as e:
-            await func.report_error("slash.ReactionRoleView.add", e)
-
+            self.report_error(e)
+            
     @ui.button(label="刪除", row=0, style=discord.ButtonStyle.red)
     async def remove(self, interaction: discord.Interaction, button: ui.Button):
         try:
             await interaction.response.send_modal(ReactionRoleRemoveModal(bot=self.bot))
         except Exception as e:
-            await func.report_error("slash.ReactionRoleView.remove", e)
+            self.report_error(e)
 
 # 身份組領取: 新增
-class ReactionRoleAddModal(ui.Modal):
+class ReactionRoleAddModal(MyModal):
     def __init__(self, *, title = "新增身份組領取", timeout = None, bot: commands.Bot):
         super().__init__(title=title, timeout=timeout)
         self.bot = bot
@@ -126,10 +126,10 @@ class ReactionRoleAddModal(ui.Modal):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
         except Exception as e:
-            await func.report_error("slash.ReactionRoleAddModal.on_submit", e)
+            self.report_error(e)
 
 # 身份組領取: 刪除
-class ReactionRoleRemoveModal(ui.Modal):
+class ReactionRoleRemoveModal(MyModal):
     def __init__(self, *, title = "刪除身份組領取", timeout = None, bot: commands.Bot):
         super().__init__(title=title, timeout=timeout)
         self.bot = bot
@@ -166,7 +166,7 @@ class ReactionRoleRemoveModal(ui.Modal):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
         except Exception as e:
-            await func.report_error("slash.ReactionRoleRemoveModal.on_submit", e)
+            self.report_error(e)
 
 
 class slash(MyCog):
@@ -226,7 +226,7 @@ class slash(MyCog):
             func.time_print(f"選單指令觸發: 忘記切輸入法轉換器 | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.zhuyin", e)
+            await self.report_error(e)
 
 
     settingsCommandsGroup = SettingsCommandsGroup()
@@ -247,13 +247,13 @@ class slash(MyCog):
                     name = f"{reaction_role['reaction']}",
                     value = f"<@&{reaction_role['role_id']}>\n{reaction_role['message_url']}"
                 )
-            view = ReactionRoleView(bot=self.bot)
+            view = ReactionRoleView(bot=self.bot, user_id=interaction.user.id)
             await interaction.response.send_message(embed=embed, view=view)
 
             func.time_print(f"斜線指令觸發: reaction-role | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.reaction_role", e)
+            await self.report_error(e)
     
 
     @messageCommandsGroup.command(name="send", description="【Admin Only】傳送訊息", extras={"public": False})
@@ -268,7 +268,7 @@ class slash(MyCog):
             func.time_print(f"斜線指令觸發: send | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.send", e)
+            await self.report_error(e)
 
     @messageCommandsGroup.command(name="edit", description="【Admin Only】編輯訊息", extras={"public": False})
     async def edit(self, interaction: Interaction, 訊息連結: str, 訊息內容: str):
@@ -293,7 +293,7 @@ class slash(MyCog):
             func.time_print(f"斜線指令觸發: edit | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.edit", e)
+            await self.report_error(e)
 
     @messageCommandsGroup.command(name="emoji-credit", description="【Admin Only】發送表符Credit訊息", extras={"public": False})
     async def emoji_credit(self, interaction: Interaction, 圖片連結: str, 作者: str, 來源連結: str, 備註: str | None = None):
@@ -318,7 +318,7 @@ class slash(MyCog):
             func.time_print(f"斜線指令觸發: emoji-credit | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.emoji_credit", e)
+            await self.report_error(e)
 
 
     @vcCommandsGroup.command(name="connect", description="將bot加入語音頻道")
@@ -336,7 +336,7 @@ class slash(MyCog):
             await interaction.response.send_message("已經在一個語音頻道中", ephemeral=True)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.connect_vc", e)
+            await self.report_error(e)
 
     @vcCommandsGroup.command(name="disconnect", description="將bot退出語音頻道")
     async def disconnect_vc(self, interaction: Interaction):
@@ -355,7 +355,7 @@ class slash(MyCog):
             await interaction.response.send_message("超時，無法退出", ephemeral=True)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.disconnect_vc", e)
+            await self.report_error(e)
 
 
     @convertCommandsGroup.command(name="temperature", description="溫度單位轉換")
@@ -402,7 +402,7 @@ class slash(MyCog):
             func.time_print(f"斜線指令觸發: temperature | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.temperature", e)
+            await self.report_error(e)
 
     # @convertCommandsGroup.command(name="number-base", description="數字系統轉換")
     # async def number_base(self, interaction: Interaction, 二進制數: str | None = None, 八進制數: str | None = None,
@@ -410,7 +410,7 @@ class slash(MyCog):
     #     try:
     #         pass
     #     except Exception as e:
-    #         await self.report_error(__file__, f"{self.__class__.__name__}.number_base", e)
+    #         await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -422,14 +422,14 @@ class slash(MyCog):
                     await interaction.response.defer()
 
                     report_channel = self.guild.get_channel(settings['id']['channel']['report'])
-                    view = ReportCheckView(report_channel=report_channel)
+                    view = ReportCheckView(report_channel=report_channel, user_id=interaction.user.id)
 
                     embed = discord.Embed(title="確認創建")
 
                     await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_interaction", e)
+            await self.report_error(e)
 
 
     @commands.command()
@@ -449,7 +449,7 @@ class slash(MyCog):
             await ctx.channel.send(embed=embed, view=view)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.set_report", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

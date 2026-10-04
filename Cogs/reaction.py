@@ -39,7 +39,7 @@ class reaction(MyCog):
                     await payload.member.add_roles(role)
             
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_raw_reaction_add", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -66,7 +66,7 @@ class reaction(MyCog):
                     await member.remove_roles(role)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_raw_reaction_remove", e)
+            await self.report_error(e)
         
 
 async def setup(bot: MyBot):

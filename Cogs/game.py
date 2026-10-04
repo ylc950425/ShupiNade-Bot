@@ -77,7 +77,7 @@ class Dice(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.show_log", e)
+            self.report_error(e)
 
     async def roll_dice(self, interaction: discord.Interaction):
         try:
@@ -109,7 +109,7 @@ class Dice(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.roll_dice", e)
+            self.report_error(e)
 
     # 選擇要擲幾顆骰子的下拉式選單
     number_list = [discord.SelectOption(label=str(num + 1), value=str((num + 1))) for num in range(20)]
@@ -119,7 +119,7 @@ class Dice(MyView):
             self.dice_count = int(select.values[0])
             await self.roll_dice(interaction)
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.number_select", e)
+            self.report_error(e)
 
 # 骰子挑戰
 class DiceChallenge(MyView):
@@ -187,7 +187,7 @@ class DiceChallenge(MyView):
             await interaction.response.edit_message(embed=embed, view=self)     
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.roll", e)
+            self.report_error(e)
 
     @ui.button(label="查看紀錄", custom_id="show_log")
     async def show_log(self, interaction: discord.Interaction, button: ui.Button):
@@ -206,7 +206,7 @@ class DiceChallenge(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.show_log", e)
+            self.report_error(e)
 
 # 二選一遊戲
 class RedOrBlue(MyView):
@@ -301,7 +301,7 @@ class RedOrBlue(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.start", e)
+            self.report_error(e)
 
     async def check_choice(self, interaction: discord.Interaction, choice: bool):
         try:
@@ -328,7 +328,7 @@ class RedOrBlue(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.check_choice", e)
+            self.report_error(e)
 
     async def show_log(self, interaction: discord.Interaction):
         try:
@@ -340,7 +340,7 @@ class RedOrBlue(MyView):
             embed.add_field(name="最佳紀錄", value=f"第 {self.highest_level} 關\n抵達機率：1/{2 ** (self.highest_level - 1)}", inline=False)
             await interaction.response.edit_message(embed=embed)
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.show_log", e)
+            self.report_error(e)
 
     # async def show_ranking(self, interaction: discord.Interaction):
     #     try:
@@ -352,7 +352,7 @@ class RedOrBlue(MyView):
     #                 break
     #         await interaction.response.edit_message(embed=embed)
     #     except Exception as e:
-    #         self.report_error(__file__, f"{self.__class__.__name__}.show_ranking", e)
+    #         self.report_error(e)
 
 # 擲硬幣
 class CoinToss(MyView):
@@ -379,7 +379,7 @@ class CoinToss(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.toss", e)
+            self.report_error(e)
 
 
 class game(MyCog):
@@ -406,7 +406,7 @@ class game(MyCog):
                 func.write_json("game_data", game_data)
                 game_data_dirty = False
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.minute_loop", e)
+            await self.report_error(e)
 
 
     gameCommandsGroup = GameCommandsGroup()
@@ -419,7 +419,7 @@ class game(MyCog):
             await interaction.response.send_message(embed=embed, view=view)
             func.time_print(f"斜線指令觸發: dice | 使用者: {interaction.user.name}")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.dice", e)
+            await self.report_error(e)
 
     @gameCommandsGroup.command(name="dice-challenge", description="擲骰子挑戰，希望你能在這無止盡的挑戰中找到一點樂趣")
     async def dice_challenge(self, interaction: discord.Interaction):
@@ -429,7 +429,7 @@ class game(MyCog):
             await interaction.response.send_message(embed=embed, view=view)
             func.time_print(f"斜線指令觸發: dice-challenge | 使用者: {interaction.user.name}")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.dice_challenge", e)
+            await self.report_error(e)
 
     @gameCommandsGroup.command(name="coin-toss", description="擲硬幣")
     async def coin_toss(self, interaction: discord.Interaction):
@@ -439,7 +439,7 @@ class game(MyCog):
             await interaction.response.send_message(embed=embed, view=view)
             func.time_print(f"斜線指令觸發: coin-toss | 使用者: {interaction.user.name}")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.coin_toss", e)
+            await self.report_error(e)
 
     @gameCommandsGroup.command(name="red-or-blue", description="二選一遊戲")
     async def red_or_blue(self, interaction: discord.Interaction):
@@ -449,7 +449,7 @@ class game(MyCog):
             await interaction.response.send_message(embed=embed, view=view)
             func.time_print(f"斜線指令觸發: red-or-blue | 使用者: {interaction.user.name}")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.red_or_blue", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

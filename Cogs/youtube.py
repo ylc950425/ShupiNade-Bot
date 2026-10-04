@@ -377,21 +377,21 @@ class ViewsCheckPanelView(MyView):
         try:
             await interaction.response.send_modal(ViewsCheckAddModal())
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.add_video", e)
+            self.report_error(e)
     
     @discord.ui.button(label="刪除歌曲", row=0, style=discord.ButtonStyle.red)
     async def delete_video(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             await interaction.response.send_message(view=ViewsCheckRemoveView(user_id=self.user_id))
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.delete_video", e)
+            self.report_error(e)
 
     # @discord.ui.button(label="編輯歌曲", row=0, style=discord.ButtonStyle.blurple)
     # async def edit_video(self, interaction: discord.Interaction, button: discord.ui.Button):
     #     try:
     #         await interaction.response.send_message("功能暫未啟用", ephemeral=True)
     #     except Exception as e:
-    #         self.report_error(__file__, f"{self.__class__.__name__}.edit_video", e)
+    #         self.report_error(e)
 
     async def flip_page(self, interaction: Interaction, page_num: int = 0):
         try:
@@ -401,7 +401,7 @@ class ViewsCheckPanelView(MyView):
             await interaction.response.edit_message(embed=self.embed, view=self)
         
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.flip_page", e)
+            self.report_error(e)
 
     def update_page(self):
         self.embed.clear_fields()
@@ -465,7 +465,7 @@ class ViewsCheckAddModal(MyModal):
             await interaction.response.send_message(embed=embed, view=None)
             
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.on_submit", e)
+            self.report_error(e)
 
 # 觀看數檢查功能: 刪除
 class ViewsCheckRemoveView(MyView):
@@ -528,7 +528,7 @@ class ViewsCheckRemoveView(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.delete_select", e)
+            self.report_error(e)
 
     async def flip_page(self, interaction: Interaction, page_num: int):
         try:
@@ -537,7 +537,7 @@ class ViewsCheckRemoveView(MyView):
             await interaction.response.edit_message(view=self)
         
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.flip_page", e)
+            self.report_error(e)
 
     async def confirm(self, interaction: Interaction, confirm: bool):
         try:
@@ -557,7 +557,7 @@ class ViewsCheckRemoveView(MyView):
             await interaction.response.edit_message(embed=embed, view=self)
 
         except Exception as e:
-            self.report_error(__file__, f"{self.__class__.__name__}.confirm", e)
+            self.report_error(e)
 
 
 # 新影片紀錄
@@ -737,7 +737,7 @@ class youtube(MyCog):
                 await self.livechat_create_new(stream['id'])
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.cog_load", e)
+            await self.report_error(e)
 
     async def cog_unload(self):
         try:
@@ -752,7 +752,7 @@ class youtube(MyCog):
                 await self.livechat_terminate(video_id)
                 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.cog_unload", e)
+            await self.report_error(e)
 
 
     async def get_playlist_data(self) -> list:
@@ -768,12 +768,17 @@ class youtube(MyCog):
             async with self.bot.session.get(url, params=params) as resp:
                 data: dict = await resp.json()
 
-            return None if "error" in data else data['items']
+            if "error" in data:
+                await self.report_error(f"{data['error']['code']}: {data['error']['message']}")
+                return []
+            else:
+                return data.get("items", [])
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_playlist_data", e)
+            await self.report_error(e)
+            return []
         
-    async def get_video_data(self, video_id: str) -> list:
+    async def get_video_data(self, video_id: str) -> list | None:
         try:
             url = "https://www.googleapis.com/youtube/v3/videos"
             params = {
@@ -785,12 +790,17 @@ class youtube(MyCog):
             async with self.bot.session.get(url, params=params) as resp:
                 data: dict = await resp.json()
 
-            return data.get("items", [])
+            if "error" in data:
+                await self.report_error(f"{data['error']['code']}: {data['error']['message']}")
+                return None
+            else:
+                return data.get("items", [])
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_video_data", e)
+            await self.report_error(e)
+            return None
 
-    async def get_channel_data(self) -> list:
+    async def get_channel_data(self) -> list | None:
         try:
             url = "https://www.googleapis.com/youtube/v3/channels"
             params = {
@@ -802,13 +812,18 @@ class youtube(MyCog):
             async with self.bot.session.get(url, params=params) as resp:
                 data: dict = await resp.json()
 
-            return None if "error" in data else data['items']
+            if "error" in data:
+                await self.report_error(f"{data['error']['code']}: {data['error']['message']}")
+                return None
+            else:
+                return data.get("items", [])
             
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_channel_data", e)
+            await self.report_error(e)
+            return None
 
     # 檢查新影片的類型
-    async def new_video_check(self, video_id: str) -> bool:
+    async def new_video_check(self, video_id: str) -> bool | None:
         try:
             global youtube_data_dirty
 
@@ -816,8 +831,10 @@ class youtube(MyCog):
             if video_id in youtube_data['playlist_video_id'] or video_id in youtube_data['freechat_video_id']:
                 return False
 
-            # 用 YT api 獲取影片資料
-            video_data = (await self.get_video_data(video_id))[0]
+            # 獲取影片資料、確認是否為空清單
+            if not (video_data_list := await self.get_video_data(video_id)):
+                return None
+            video_data = video_data_list[0]
 
             # 影片類型為普通影片
             if video_data['snippet']['liveBroadcastContent'] == "none" and "liveStreamingDetails" not in video_data:
@@ -869,7 +886,8 @@ class youtube(MyCog):
             return True
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.new_video_check", e)
+            await self.report_error(e)
+            return None
 
 
     async def get_thumbnail_data(self, video_data: dict):
@@ -888,7 +906,7 @@ class youtube(MyCog):
             return etag, new_hash, file_bytes
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail_data", e)
+            await self.report_error(e)
             return None, None, None
 
     async def compare_thumbnail(self, video_data: dict, old_thumbnail_data: dict):
@@ -909,7 +927,7 @@ class youtube(MyCog):
             return True
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.compare_thumbnail", e)
+            await self.report_error(e)
             return False
 
     async def save_thumbnail(self, video_id: str, file_bytes: bytes):
@@ -919,13 +937,13 @@ class youtube(MyCog):
             with open(f"image/{video_id}.jpg", "wb") as file:
                 file.write(file_bytes)
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.save_thumbnail", e)
+            await self.report_error(e)
     
     async def delete_thumbnail(self, video_id: str):
         try:
             os.remove(f"image/{video_id}.jpg")
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.delete_thumbnail", e)
+            await self.report_error(e)
 
 
     async def views_check(self):
@@ -935,7 +953,9 @@ class youtube(MyCog):
 
                 id_string = ",".join(video['id'] for video in youtube_data['views_check'][list_num * 50 : list_num * 50 + 50])
 
-                video_data_list = await self.get_video_data(id_string)
+                # 獲取影片資料、確認是否為空清單
+                if not (video_data_list := await self.get_video_data(id_string)):
+                    continue
                 
                 for i, old_video_data in enumerate(youtube_data['views_check'][list_num * 50 : list_num * 50 + 50]):
 
@@ -955,12 +975,14 @@ class youtube(MyCog):
                         await self.guild.get_channel(settings['id']['channel']['youtube']['video_views']).send(embed=embed)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.views_check", e)
+            await self.report_error(e)
 
     async def channel_check(self):
         global youtube_data_dirty
         try:
-            channel_data = (await self.get_channel_data())[0]
+            if not (channel_data_list := await self.get_channel_data()):
+                return
+            channel_data = channel_data_list[0]
 
             new_videoCount = int(channel_data['statistics']['videoCount'])
             old_videoCount = youtube_data['statistics']['videoCount']
@@ -1021,7 +1043,7 @@ class youtube(MyCog):
                     await self.oshi_chat_channel.send(embed=view_embed)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.check_channel", e)
+            await self.report_error(e)
 
 
     async def livechat_new(self, video_id: str):
@@ -1053,7 +1075,7 @@ class youtube(MyCog):
                         await self.stream_chat_channel.send(embed=embed)
 
             except Exception as e:
-                await self.report_error(__file__, f"{self.__class__.__name__}.chatdata_processor", e)
+                await self.report_error(e)
         try:
             while True:
                 livechat = None
@@ -1085,7 +1107,7 @@ class youtube(MyCog):
                 await asyncio.sleep(3)
                 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_new", e)
+            await self.report_error(e)
 
         # 在非正常關閉監測事件時關閉 pytchat、清除 dict
         finally:
@@ -1101,14 +1123,14 @@ class youtube(MyCog):
                 return
             self.livechat_dict[video_id] = self.bot.loop.create_task(self.livechat_new(video_id))
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_create_new", e)
+            await self.report_error(e)
 
     async def livechat_terminate(self, video_id: str):
         try:
             if target := self.livechat_dict.pop(video_id, None):
                 target.cancel()
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_terminate", e)
+            await self.report_error(e)
         
 
     async def livechat(self, video_id_list: list[str]):
@@ -1148,7 +1170,7 @@ class youtube(MyCog):
                         live_chat_list[count] = pytchat.create(video_id)
 
                 except Exception as e:
-                    await self.report_error(__file__, f"{self.__class__.__name__}.livechat", e)
+                    await self.report_error(e)
                     await asyncio.sleep(5)
                     live_chat_list[count] = pytchat.create(video_id)
 
@@ -1172,16 +1194,15 @@ class youtube(MyCog):
                 func.time_print(f"聊天室監測結束 {video_id}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.livechat_create", e)
+            await self.report_error(e)
 
 
     @tasks.loop(minutes=1)
     async def minutes_check(self):
         global youtube_data_dirty
         try:
-            # 獲取頻道的全體播放清單
+            # 獲取頻道的全體播放清單、檢查是否為新影片
             playlist_data = await self.get_playlist_data()
-
             for video in reversed(playlist_data):
                 await self.new_video_check(video['contentDetails']['videoId'])
 
@@ -1190,11 +1211,14 @@ class youtube(MyCog):
 
                 # 把現有的待機台ID集中在一個字串內
                 stream_id_string = ",".join(stream['id'] for stream in youtube_data['streams'])
+                # 獲取待機台資料、確認是否為空清單
+                if (video_data_list := await self.get_video_data(stream_id_string)) is None:
+                    return
 
-                # 取得所有待機台的資料並檢查
-                video_data_list = await self.get_video_data(stream_id_string)
+                # 逐一檢查待機台
                 for stream in list(youtube_data['streams']):
                     video_id = stream['id']
+
                     # 獲取對應ID的api資料
                     video_data = next((vid for vid in video_data_list if vid['id'] == video_id), {})
 
@@ -1299,7 +1323,7 @@ class youtube(MyCog):
                 youtube_data_dirty = False
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.minutes_check", e)
+            await self.report_error(e)
 
 
     @tasks.loop(seconds=5)
@@ -1312,19 +1336,22 @@ class youtube(MyCog):
                     if stream['start_check']:
                         video_id = stream['id']
 
-                        # 如果影片有成功抓取到影片資料
-                        if video_data := (await self.get_video_data(video_id))[0]:
-                            if video_data['snippet']['liveBroadcastContent'] == "live":
+                        # 獲取待機台資料、確認是否為空清單
+                        if not (video_data_list := (await self.get_video_data(video_id))):
+                            continue
+                        video_data = video_data_list[0]
 
-                                await self.log.stream_start(video_data)
-                                func.time_print(f"YouTube影片({video_id}): 直播開始-1")
+                        # 檢查直播狀態
+                        if video_data['snippet']['liveBroadcastContent'] == "live":
+                            await self.log.stream_start(video_data)
+                            func.time_print(f"YouTube影片({video_id}): 直播開始-1")
 
-                                stream['start_check'] = False
-                                stream['live'] = True
-                                func.write_json("youtube_data", youtube_data)
+                            stream['start_check'] = False
+                            stream['live'] = True
+                            func.write_json("youtube_data", youtube_data)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.seconds_check", e)
+            await self.report_error(e)
     
 
     youtubeCommandsGroup = YoutubeCommandsGroup()
@@ -1336,19 +1363,23 @@ class youtube(MyCog):
             
             video_id = re.findall(r"[a-zA-Z0-9-_]{11}", url)[0]
 
-            if await self.new_video_check(video_id):
-                msg = "新增成功"
-            else:
-                msg = "本影片已經在清單內"
-            await interaction.response.send_message(msg, ephemeral=True)
+            match await self.new_video_check(video_id):
+                case True:
+                    msg = "新增成功"
+                case False:
+                    msg = "本影片已經在清單內"
+                case None:
+                    msg = "無法獲得影片資料"
+
+            await interaction.followup.send(msg, ephemeral=True)
 
             func.time_print(f"斜線指令觸發: add-video | 使用者: {interaction.user.name}")
 
         except IndexError:
-            await interaction.response.send_message("URL錯誤", ephemeral=True)
+            await interaction.followup.send("URL錯誤", ephemeral=True)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.add_video", e)
+            await self.report_error(e)
 
     @youtubeCommandsGroup.command(name="show-streams", description="【Admin Only】顯示目前所有的直播台", extras={"public": False})
     async def show_streams(self, interaction: discord.Interaction):
@@ -1370,7 +1401,7 @@ class youtube(MyCog):
             func.time_print(f"斜線指令觸發: show-streams | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.show_streams", e)
+            await self.report_error(e)
 
     @youtubeCommandsGroup.command(name="video-views-tracker", description="【Admin Only】影片觀看數追蹤設定", extras={"public": False})
     async def video_views(self, interaction: discord.Interaction):
@@ -1380,7 +1411,7 @@ class youtube(MyCog):
             func.time_print(f"斜線指令觸發: video-views-tracker | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.video_views", e)
+            await self.report_error(e)
 
     @youtubeCommandsGroup.command(name="get-thumbnail", description="抓取Youtube影片的封面圖")
     async def get_thumbnail(self, interaction: discord.Interaction, url: str):
@@ -1403,7 +1434,7 @@ class youtube(MyCog):
             func.time_print(f"斜線指令觸發: get-thumbnail | 使用者: {interaction.user.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.get_thumbnail", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

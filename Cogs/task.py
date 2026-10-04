@@ -45,7 +45,7 @@ class task(MyCog):
             
             
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.random_song", e)
+            await self.report_error(e)
 
 
     # 星期一將伺服器改名
@@ -61,7 +61,7 @@ class task(MyCog):
                 await self.guild.edit(name="奏的樂音工坊")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.monday_guild", e)
+            await self.report_error(e)
 
 
     # 星期一嘲諷
@@ -78,7 +78,7 @@ class task(MyCog):
                 # await channel_chat.send(content="明日は月曜日～♫ 月曜日～♫\nるんるん♪ るんるん♪ 月曜日♫")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.monday", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

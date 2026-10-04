@@ -5,12 +5,12 @@ import json
 
 def read_json(jsonfile: str):
     """讀取 json 檔案"""
-    with open(f'jsonfile/{jsonfile}.json', 'r') as f:
+    with open(f"jsonfile/{jsonfile}.json", "r", encoding="utf-8") as f:
         return json.load(f)
 
 def write_json(jsonfile: str, content: dict):
     """寫入 json 檔案"""
-    with open(f'jsonfile/{jsonfile}.json', 'w') as f:
+    with open(f"jsonfile/{jsonfile}.json", "w", encoding="utf-8") as f:
         json.dump(content, f, indent=4, ensure_ascii=False)
 
 

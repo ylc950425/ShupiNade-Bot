@@ -189,7 +189,7 @@ class message(MyCog):
                 await message.channel.send(dm_reply['message'])
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.dm", e)
+            await self.report_error(e)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -269,7 +269,7 @@ class message(MyCog):
                 await self.dm(message)
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_message", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):

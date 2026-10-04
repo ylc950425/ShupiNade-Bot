@@ -63,7 +63,7 @@ class log(MyCog):
             await self.message_log_channel.send(embed=embed)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_raw_message_edit", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -103,7 +103,7 @@ class log(MyCog):
             await self.message_log_channel.send(embed=embed, files=files)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_raw_message_delete", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -133,7 +133,7 @@ class log(MyCog):
             func.time_print(f"邀請連結創建: {invite.id} | 頻道: {channel.name} | 成員: {inviter.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_invite_create", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -175,7 +175,7 @@ class log(MyCog):
                     return func.time_print(f"表符編輯: {aft.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_emojis_update", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -230,7 +230,7 @@ class log(MyCog):
                     return func.time_print(f"貼圖編輯: {aft.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_stickers_update", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -242,7 +242,7 @@ class log(MyCog):
             func.time_print(f"身份組創建: {role.name}")
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_role_create", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -254,7 +254,7 @@ class log(MyCog):
             func.time_print(f"身份組刪除: {role.name}")
         
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_guild_role_delete", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -296,7 +296,7 @@ class log(MyCog):
                 await self.member_log_channel.send(embeds=embeds)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_member_update", e)
+            await self.report_error(e)
 
 
     @commands.Cog.listener()
@@ -328,7 +328,7 @@ class log(MyCog):
                 await self.member_log_channel.send(embeds=embeds)
 
         except Exception as e:
-            await self.report_error(__file__, f"{self.__class__.__name__}.on_user_update", e)
+            await self.report_error(e)
 
 
 async def setup(bot: MyBot):
