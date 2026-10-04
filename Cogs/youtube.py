@@ -122,6 +122,10 @@ channel_ids = {
     "UCjk2nKmHzgH5Xy-C5qYRd5A", # 水宮枢
     "UCKMWFR6lAstLa7Vbf5dH7ig", # 輪堂千速
     "UCuI_opAVX6qbxZY-a-AxFuQ", # 虎金妃笑虎
+    "UC8eitCE9Z6EwUCs-VUi1blg", # 熱千めら
+    "UCROQtXcp2loQEmvpe5rhJzQ", # 宙科そぴあ
+    "UCy9mgxB8pn2C4aNK_MPthDQ", # 鈴鳴つづり
+    "UCSjQDxud2HkAO2DVD3lwxmw", # 百灯キョーコ
 
     # 個人勢
     "UCt30jJgChL8qeT9VPadidSw", # しぐれうい
@@ -297,6 +301,8 @@ channel_ids = {
     "UCsxs_R8xnsQN4t-F_3qQ8PQ", # レヨン
     "UCIxiVz8JLYTMXexmLh92S6A", # ぷりん・らら・もーど
     "UCa1HO5wU6csVDePt9EPYqmA", # ぽめろ・ぱんち
+    "UCxTIuegV_Vqx11ctdeezPRQ", # 神永タイガ
+    "UCzHiiP2r1zyTr8A1-6HtQtw", # 山田龍一郎
 
     # ミリプロ
     "UCbntVBSebvO5zT3cQYIxbWQ", # 甘狼このみ
