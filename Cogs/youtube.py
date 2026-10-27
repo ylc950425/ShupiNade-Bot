@@ -1309,6 +1309,14 @@ class youtube(MyCog):
 
         except Exception as e:
             await self.report_error(e)
+
+    @minutes_task.before_loop
+    async def before_minutes_task(self):
+        await self.bot.wait_until_ready()
+
+    @seconds_task.before_loop
+    async def before_seconds_task(self):
+        await self.bot.wait_until_ready()
     
 
     youtubeCommandsGroup = YoutubeCommandsGroup()
