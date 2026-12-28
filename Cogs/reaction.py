@@ -28,7 +28,8 @@ class reaction(MyCog):
                 message_id = func.get_message_id(reaction_role['message_url'])
 
                 if payload.message_id == message_id and str(payload.emoji) == reaction_role['reaction']:
-                    message = await self.guild.get_channel(payload.channel_id).fetch_message(payload.message_id)
+                    # 加、移除反應只需要訊息 ID, 不用先跟 Discord 抓整則訊息
+                    message = self.guild.get_channel(payload.channel_id).get_partial_message(payload.message_id)
                     role = self.guild.get_role(reaction_role['role_id'])
                     
                     await message.add_reaction(payload.emoji)

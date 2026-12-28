@@ -283,10 +283,7 @@ class slash(MyCog):
             except:
                 await interaction.response.send_message(content='訊息連結錯誤', ephemeral=True)
                 return
-            
-            channel = self.guild.get_channel(channel_id)
-            message = await channel.fetch_message(message_id)
-            
+
             await message.edit(content=訊息內容)
             await interaction.response.send_message(content='已編輯訊息', ephemeral=True)
 
