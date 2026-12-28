@@ -1,6 +1,8 @@
 import datetime as t
 import re
 import json
+import os
+import traceback
 
 
 def read_json(jsonfile: str):
@@ -21,6 +23,20 @@ def now_time(time_zone: int):
 def time_print(content: str = ""):
     """列印前面加上時間標記的字串"""
     print(f'[{now_time(8)}] {content}')
+
+
+def format_error(error: BaseException | str):
+    """將錯誤轉成含檔名、行號的完整訊息，並遮蔽 bot token 與 YouTube API 金鑰"""
+    if isinstance(error, BaseException):
+        text = "".join(traceback.format_exception(error))
+    else:
+        text = str(error)
+
+    for secret in (os.getenv("BOT_TOKEN"), os.getenv("YOUTUBE_API_KEY")):
+        if secret:
+            text = text.replace(secret, "***")
+
+    return text
 
 
 def is_youtube_url(video_url: str):

@@ -5,19 +5,74 @@ import os
 from pathlib import Path
 import aiohttp
 import sys
+import asyncio
 
 
 settings = func.read_json("settings")
+
+
+# 給按鈕、表單回報錯誤用的 bot 參照，MyBot 建立時會設定
+_bot: "MyBot | None" = None
+# 保留背景工作的參照，避免錯誤訊息還沒送完工作就被回收
+_background_tasks: set[asyncio.Task] = set()
+
+
+def get_method_path(frame):
+    """取得呼叫 report_error 的函式位置，例如 youtube.youtube.streams_check"""
+    code = frame.f_code
+    path = Path(code.co_filename)
+    return f"{path.stem}.{code.co_qualname}"
+
+
+def print_error(method_path: str, error: BaseException | str):
+    """在終端機印出含檔名、行號的錯誤訊息，並回傳這段訊息"""
+    error_text = func.format_error(error)
+    func.time_print(f"Error: {method_path}\n{error_text}")
+    return error_text
+
+
+async def send_error_to_panel(bot: "MyBot | None", method_path: str, error_text: str):
+    """將錯誤訊息送到後台頻道，送不出去時只印在終端機，不會再丟出例外"""
+    try:
+        # Discord 單則訊息上限為 2000 字，太長時保留開頭(出錯的那一行)和結尾(錯誤內容)
+        if len(error_text) > 1800:
+            error_text = f"{error_text[:600]}\n……（中間省略）……\n{error_text[-1200:]}"
+        error_text = error_text.replace("```", "'''")
+
+        channel = bot.get_channel(settings['id']['channel']['bot']['panel'])
+        await channel.send(f"Error: {method_path}\n```\n{error_text}\n```")
+
+    except Exception as e:
+        func.time_print(f"Error: 無法將錯誤訊息送到後台頻道\n{func.format_error(e)}")
+
+
+def report_error_in_background(method_path: str, error: BaseException | str):
+    """給按鈕、表單用: 印出錯誤後，用背景工作將錯誤訊息送到後台頻道"""
+    error_text = print_error(method_path, error)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # 沒有執行中的 event loop 時無法送出，只保留終端機的紀錄
+        return
+
+    task = loop.create_task(send_error_to_panel(_bot, method_path, error_text))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
 
 class MyBot(commands.Bot):
     @property
     def guild(self):
         return self.get_guild(settings['id']['guild'])
-    
+
     def __init__(self):
         super().__init__(command_prefix="!", intents=discord.Intents.all())
         self.session: aiohttp.ClientSession | None = None
+
+        # 讓按鈕、表單回報錯誤時找得到 bot
+        global _bot
+        _bot = self
     
     async def load_extensions(self):
         for filename in os.listdir("./Cogs"):
@@ -58,12 +113,10 @@ class MyCog(commands.Cog):
     def __init__(self, bot: MyBot):
         self.bot = bot
 
-    async def report_error(self, exception_message: Exception):
-        code = sys._getframe(1).f_code
-        path = Path(code.co_filename)
-        method_path = f"{path.stem}.{code.co_qualname}"
-        func.time_print(f"Error: {method_path}\n{exception_message}")
-        await self.panel_channel.send(f"Error: {method_path}")
+    async def report_error(self, exception_message: BaseException | str):
+        method_path = get_method_path(sys._getframe(1))
+        error_text = print_error(method_path, exception_message)
+        await send_error_to_panel(self.bot, method_path, error_text)
 
 
 class MyView(discord.ui.View):
@@ -79,16 +132,10 @@ class MyView(discord.ui.View):
             await interaction.response.send_message(content="你不是此指令的使用者，無法使用按鈕", ephemeral=True)
             return False
 
-    def report_error(self, exception_message: Exception):
-        code = sys._getframe(1).f_code
-        path = Path(code.co_filename)
-        method_path = f"{path.stem}.{code.co_qualname}"
-        func.time_print(f"Error: {method_path}\n{exception_message}")
+    def report_error(self, exception_message: BaseException | str):
+        report_error_in_background(get_method_path(sys._getframe(1)), exception_message)
 
 
 class MyModal(discord.ui.Modal):
-    def report_error(self, exception_message: Exception):
-        code = sys._getframe(1).f_code
-        path = Path(code.co_filename)
-        method_path = f"{path.stem}.{code.co_qualname}"
-        func.time_print(f"Error: {method_path}\n{exception_message}")
+    def report_error(self, exception_message: BaseException | str):
+        report_error_in_background(get_method_path(sys._getframe(1)), exception_message)
