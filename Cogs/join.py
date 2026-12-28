@@ -62,11 +62,12 @@ class join(MyCog):
             if member.id == 1262974538522824714:
                 return
             
+            # 先送歡迎訊息再改計數頻道名稱, 頻道改名被 Discord 限制次數時才不會卡住訊息
+            await self.welcome(member)
+
             if member_counter_enable:
                 await self.count()
 
-            await self.welcome(member)
-            
         except Exception as e:
             await self.report_error(e)
 
@@ -78,10 +79,11 @@ class join(MyCog):
             if member.id == 1262974538522824714:
                 return
             
+            # 先送退出紀錄再改計數頻道名稱, 理由同上
+            await self.leave(member)
+
             if member_counter_enable:
                 await self.count()
-            
-            await self.leave(member)
 
         except Exception as e:
             await self.report_error(e)
