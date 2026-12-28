@@ -1,7 +1,7 @@
 import discord
 from discord import Interaction, ui
 from discord.ext import tasks
-from Define.Classes import MyBot, MyCog, MyView, MyModal
+from Define.Classes import MyBot, MyCog, MyView, MyModal, get_method_path, print_error, send_error_to_panel
 from Define.CommandsGroup import YoutubeCommandsGroup
 import Define.Functions as func
 import datetime as t
@@ -10,6 +10,7 @@ from pytchat import LiveChatAsync
 import asyncio
 import re
 import os
+import sys
 import hashlib
 from dotenv import load_dotenv
 import httpx
@@ -353,6 +354,14 @@ def get_thumbnail_url(video_data: dict):
     #     return f'https://img.youtube.com/vi/{video_data["id"]}/default.jpg'
 
 
+def is_ended_stream(video_data: dict):
+    """判斷影片是否為已經結束的直播"""
+    return (
+        video_data['snippet']['liveBroadcastContent'] == "none"
+        and "actualEndTime" in video_data.get('liveStreamingDetails', {})
+    )
+
+
 # 觀看數檢查操作面板
 class ViewsCheckPanelView(MyView):
     def __init__(self, *, timeout=180, user_id):
@@ -431,15 +440,15 @@ class ViewsCheckAddModal(MyModal):
         super().__init__(title=title, timeout=timeout)
         self.title = "新增歌曲"
 
-    name = discord.ui.TextInput(label="歌曲名稱", row=0)
-    url = discord.ui.TextInput(label="URL/ID", row=1)
-    view_count = discord.ui.TextInput(label="初始觀看數", row=2, default="0")
+    name = ui.Label(text="歌曲名稱", component=ui.TextInput())
+    url = ui.Label(text="URL/ID", component=ui.TextInput())
+    view_count = ui.Label(text="初始觀看數", component=ui.TextInput(default="0"))
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
-            name = self.name.value
+            name = self.name.component.value
 
-            id = re.findall(r'[a-zA-Z0-9-_]{11}', self.url.value)
+            id = re.findall(r'[a-zA-Z0-9-_]{11}', self.url.component.value)
             if id:
                 id = id[0]
             else:
@@ -447,7 +456,7 @@ class ViewsCheckAddModal(MyModal):
                 return
             
             try:
-                views = int(self.view_count.value)
+                views = int(self.view_count.component.value)
             except:
                 await interaction.response.send_message(content="觀看數格式錯誤", ephemeral=True)
                 return
@@ -466,7 +475,7 @@ class ViewsCheckAddModal(MyModal):
                 description = f"**曲名：**{name}\n**ID：**[{id}](https://youtu.be/{id})\n**觀看數：**{views}",
                 color = 0x00BB00
             )
-            await interaction.response.send_message(embed=embed, view=None)
+            await interaction.response.send_message(embed=embed)
             
         except Exception as e:
             self.report_error(e)
@@ -613,7 +622,19 @@ class youtube_log:
         )
         self.embed.set_image(url=get_thumbnail_url(video_data))
         return self.embed
-            
+
+    async def rename_stream_chat_channel(self, status: str):
+        """更改直播討論頻道名稱 (status: "live" 直播中 / "nolive" 沒有直播)
+        改名失敗時只回報錯誤、不往外丟例外, 這樣通知和直播狀態紀錄就不會受影響
+        """
+        try:
+            await self.stream_chat_channel.edit(name=youtube_data['channel_chat_live_title'][status])
+
+        except Exception as e:
+            method_path = get_method_path(sys._getframe(0))
+            error_text = print_error(method_path, e)
+            await send_error_to_panel(self.bot, method_path, error_text)
+
     async def upcoming(self, video_data: dict, start_time: str):
         self.stream_base(video_data)
         text = "待機室上傳"
@@ -687,7 +708,7 @@ class youtube_log:
         self.embed.color = 0xFF0000
 
         await self.video_upload_channel.send(content=text, embed=self.embed, file=self.file)
-        await self.stream_chat_channel.edit(name=youtube_data['channel_chat_live_title']['live'])
+        await self.rename_stream_chat_channel("live")
 
     async def stream_end(self, video_data: dict):
         self.stream_base(video_data)
@@ -708,7 +729,7 @@ class youtube_log:
 
         # 如果還有在進行中的直播就要保留頻道名稱
         if not any(stream['live'] for stream in youtube_data['streams']):
-            await self.stream_chat_channel.edit(name=youtube_data['channel_chat_live_title']['nolive'])
+            await self.rename_stream_chat_channel("nolive")
 
 
 class youtube(MyCog):
@@ -992,7 +1013,8 @@ class youtube(MyCog):
             await self.report_error(e)
 
     # 檢查新影片的類型
-    async def new_video_check(self, video_id: str) -> bool | None:
+    # 回傳值: True 新增成功 / False 已經在清單內 / None 無法獲得影片資料 / "ended" 已經結束的直播
+    async def new_video_check(self, video_id: str) -> bool | str | None:
         try:
             global youtube_data_dirty
 
@@ -1005,11 +1027,18 @@ class youtube(MyCog):
                 return None
             video_data = video_data_list[0]
 
+            result = True
+
             # 影片類型為普通影片
             if video_data['snippet']['liveBroadcastContent'] == "none" and "liveStreamingDetails" not in video_data:
                 await self.log.video(video_data)
                 func.time_print(f"YouTube影片({video_id}): 影片上傳")
-            
+
+            # 已經結束的直播(bot離線期間開完的台、手動加入的存檔), 不追蹤也不發通知, 只記錄ID
+            elif is_ended_stream(video_data):
+                result = "ended"
+                func.time_print(f"YouTube影片({video_id}): 直播已結束，不追蹤")
+
             # 影片類型為直播
             else:
                 etag, new_hash, file_bytes = await self.get_thumbnail_data(video_data)
@@ -1051,7 +1080,7 @@ class youtube(MyCog):
                 del youtube_data['playlist_video_id'][0]
             youtube_data_dirty = True
 
-            return True
+            return result
 
         except Exception as e:
             await self.report_error(e)
@@ -1084,6 +1113,17 @@ class youtube(MyCog):
                     youtube_data_dirty = True
 
                     func.time_print(f"YouTube影片({video_id}): 刪除/私人")
+
+                    await self.delete_thumbnail(video_id)
+                    await self.livechat_terminate(video_id)
+                    continue
+
+                # 如果紀錄狀態為直播前但直播已經結束(bot離線期間開完的台), 不發通知直接移除
+                if not stream['live'] and is_ended_stream(video_data):
+                    youtube_data['streams'].remove(stream)
+                    youtube_data_dirty = True
+
+                    func.time_print(f"YouTube影片({video_id}): 直播已結束，停止追蹤")
 
                     await self.delete_thumbnail(video_id)
                     await self.livechat_terminate(video_id)
@@ -1335,6 +1375,8 @@ class youtube(MyCog):
                     msg = "本影片已經在清單內"
                 case None:
                     msg = "無法獲得影片資料"
+                case "ended":
+                    msg = "這場直播已經結束，不會加入追蹤"
 
             await interaction.followup.send(msg, ephemeral=True)
 
