@@ -6,6 +6,7 @@ import random
 import re
 import datetime as t
 import hashlib
+import asyncio
 
 
 settings = func.read_json("settings")
@@ -17,53 +18,123 @@ dm_reply = settings['functions']['dm_reply']
 
 first_person = settings['functions']['first_person']
 
+# 計算附件 hash 時每次下載的大小，分段下載才不會把整個檔案放進記憶體
+HASH_CHUNK_SIZE = 1024 * 1024
+
 
 class MessageLog:
-    def __init__(self, message: discord.Message, attachments_hash: list):
+    def __init__(self, message: discord.Message):
         self.content = message.content
         self.author_id = message.author.id
         self.channel_id = message.channel.id
         self.message_id = message.id
-        self.attachments_hash = attachments_hash
+        self.attachments_size = [attachment.size for attachment in message.attachments]
+        self.attachments_url = [attachment.url for attachment in message.attachments]
+        # 附件的 hash 等到需要比對時才計算，每則訊息只會計算一次
+        self.attachments_hash_task: asyncio.Task | None = None
+        # 是否已經有洗頻檢查正在刪除這則訊息，避免同時進行的檢查重複刪除
+        self.deleting = False
         self.timestamp = message.created_at.timestamp()
-    
+
 class MessageLogList:
     def __init__(self, bot: MyBot):
         self.bot = bot
         self.log_list: list[MessageLog] = []
         self.penalty = Penalty(bot)
 
-    async def add_log(self, message: discord.Message):
+    def add_log(self, message: discord.Message):
         """將新訊息加入到紀錄清單"""
-        # 計算附件檔案的 hash
-        attachments_hash = [
-            hashlib.sha256(await attachment.read()).hexdigest()
-            for attachment in message.attachments
-        ]
         # 訊息紀錄物件
-        new_log = MessageLog(message, attachments_hash)
+        new_log = MessageLog(message)
         # 加入清單
         self.log_list.insert(0, new_log)
         if len(self.log_list) > 500:
             self.log_list.pop()
 
         return new_log
-    
+
     def delete_log(self, log: MessageLog):
         """從紀錄清單中刪除指定的紀錄"""
-        self.log_list.remove(log)
+        if log in self.log_list:
+            self.log_list.remove(log)
 
-    async def spam_check(self):
-        """檢查最新的訊息是否為洗頻訊息"""
+    async def delete_messages(self, logs: list[MessageLog]):
+        """刪除紀錄對應的訊息，同一個頻道的訊息一次刪除"""
+        # 依頻道分組
+        channel_messages: dict[int, list[discord.Object]] = {}
+        for log in logs:
+            channel_messages.setdefault(log.channel_id, []).append(discord.Object(id=log.message_id))
 
-        if len(self.log_list) < 1:
-            return
-        
+        error = None
+
+        for channel_id, messages in channel_messages.items():
+            # get_channel 找不到討論串，所以使用 get_channel_or_thread
+            channel = self.bot.guild.get_channel_or_thread(channel_id)
+            # 找不到頻道(例如私訊)就跳過
+            if channel is None:
+                continue
+
+            try:
+                # 一次最多只能刪除100則
+                for i in range(0, len(messages), 100):
+                    await channel.delete_messages(messages[i : i + 100])
+            except discord.NotFound:
+                pass
+            except Exception as e:
+                # 先繼續刪除其他頻道的訊息，最後再回報錯誤
+                error = e
+
+        if error:
+            raise error
+
+    async def hash_attachment(self, url: str):
+        """分段下載附件並計算 hash，下載失敗時回傳 None"""
+        try:
+            sha256 = hashlib.sha256()
+            async with self.bot.session.get(url) as resp:
+                if resp.status != 200:
+                    func.time_print(f"洗頻檢查: 附件下載失敗 (HTTP {resp.status})")
+                    return None
+                async for chunk in resp.content.iter_chunked(HASH_CHUNK_SIZE):
+                    sha256.update(chunk)
+            return sha256.hexdigest()
+
+        except Exception as e:
+            func.time_print(f"洗頻檢查: 附件下載失敗 ({type(e).__name__})")
+            return None
+
+    async def hash_attachments(self, log: MessageLog):
+        """計算一則訊息所有附件的 hash"""
+        return [await self.hash_attachment(url) for url in log.attachments_url]
+
+    def get_attachments_hash(self, log: MessageLog):
+        """取得計算附件 hash 的工作，同一則訊息共用同一個工作，不會重複下載"""
+        if log.attachments_hash_task is None:
+            log.attachments_hash_task = asyncio.create_task(self.hash_attachments(log))
+        return log.attachments_hash_task
+
+    async def is_same_attachments(self, log_a: MessageLog, log_b: MessageLog):
+        """比較兩則訊息的附件是否相同: 先比檔案大小，大小相同才下載計算 hash"""
+        if log_a.attachments_size != log_b.attachments_size:
+            return False
+
+        # 兩則訊息都沒有附件
+        if not log_a.attachments_size:
+            return True
+
+        task_a = self.get_attachments_hash(log_a)
+        task_b = self.get_attachments_hash(log_b)
+        hash_a = await task_a
+        hash_b = await task_b
+
+        # 下載失敗(None)的附件，因為檔案大小相同，視為相同
+        return all(a is None or b is None or a == b for a, b in zip(hash_a, hash_b))
+
+    async def spam_check(self, new_log: MessageLog):
+        """檢查訊息是否為洗頻訊息"""
         message_spam = False
         author_spam = False
         trapped = False
-        
-        new_log = self.log_list[0]
 
         if new_log.channel_id == settings['id']['channel']['trap']:
             trapped = True
@@ -71,15 +142,18 @@ class MessageLogList:
             message_repeat_count = 0
             author_repeat_count = 0
 
+            # 比對附件時可能要等待下載，等待期間清單會變動，所以先複製一份
+            past_logs = [log for log in self.log_list if log is not new_log]
+
             # 檢查過去10秒是否有完全相同的訊息
-            for past_log in self.log_list[1:]:
+            for past_log in past_logs:
                 if new_log.timestamp - past_log.timestamp > 10:
                     break
 
                 if past_log.author_id == new_log.author_id:
                     author_repeat_count += 1
 
-                    if (past_log.content == new_log.content) and (past_log.attachments_hash == new_log.attachments_hash):
+                    if (past_log.content == new_log.content) and await self.is_same_attachments(past_log, new_log):
                         message_repeat_count += 1
 
                 if message_repeat_count >= 3:
@@ -106,26 +180,28 @@ class MessageLogList:
             
             to_remove: list[MessageLog] = []
 
+            # 找出要刪除的訊息並標記，已經有其他洗頻檢查正在刪除的就跳過
             for log in self.log_list:
                 if new_log.timestamp - log.timestamp > delete_sec:
                     break
-                if log.author_id == new_log.author_id:
+                if log.author_id == new_log.author_id and not log.deleting:
+                    log.deleting = True
                     to_remove.append(log)
 
-            for target in to_remove:
-                # 從紀錄清單移除
-                self.delete_log(target)
+            try:
                 # 刪除訊息
-                try:
-                    target_message = await self.bot.guild.get_channel(target.channel_id).fetch_message(target.message_id)
-                    await target_message.delete()
-                except discord.NotFound:
-                    pass
+                await self.delete_messages(to_remove)
+            finally:
+                # 從紀錄清單移除
+                for target in to_remove:
+                    self.delete_log(target)
 
 
 class Penalty:
     def __init__(self, bot: MyBot):
         self.bot = bot
+        # 正在處理懲處的成員ID，避免同一波洗頻對同一個人重複懲處
+        self.processing_member_ids: set[int] = set()
 
     @property
     def penalty_channel(self):
@@ -137,15 +213,24 @@ class Penalty:
     
     async def remove_basic_role(self, member_id: int, violations: list[str], penalties: list[str]):
         """移除基礎身份組"""
-        if member := self.bot.guild.get_member(member_id):
-            basic_role = self.bot.guild.get_role(settings['id']['role']['basic'])
-            # 成員是有基本身份組的狀態才做懲處並發送紀錄
-            if basic_role in member.roles:
-                await member.remove_roles(basic_role)
-                if "觸發陷阱" in violations:
-                    await self.trap_channel.send(f"<@{member_id}> 觸發了陷阱💥")
-                else:
-                    await self._send_log(member, violations, penalties)
+        # bot 記住的身份組要等 Discord 通知才會更新，
+        # 所以同一個成員的懲處還沒處理完時，後面進來的直接略過
+        if member_id in self.processing_member_ids:
+            return
+        self.processing_member_ids.add(member_id)
+
+        try:
+            if member := self.bot.guild.get_member(member_id):
+                basic_role = self.bot.guild.get_role(settings['id']['role']['basic'])
+                # 成員是有基本身份組的狀態才做懲處並發送紀錄
+                if basic_role in member.roles:
+                    await member.remove_roles(basic_role)
+                    if "觸發陷阱" in violations:
+                        await self.trap_channel.send(f"<@{member_id}> 觸發了陷阱💥")
+                    else:
+                        await self._send_log(member, violations, penalties)
+        finally:
+            self.processing_member_ids.discard(member_id)
     
     async def _send_log(self, member: discord.Member, violations: list[str], penalties: list[str]):
         """發送懲處紀錄"""
@@ -199,8 +284,8 @@ class message(MyCog):
                 return
             
             # 將訊息加入紀錄清單，檢查是否為洗頻訊息
-            await self.message_log_list.add_log(message)
-            await self.message_log_list.spam_check()
+            new_log = self.message_log_list.add_log(message)
+            await self.message_log_list.spam_check(new_log)
 
             # 對特定訊息做出反應
             for target, react in message_react.items():
