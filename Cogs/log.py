@@ -7,6 +7,11 @@ import datetime as t
 
 settings = func.read_json("settings")
 
+# bot 不記得的訊息收到更新事件時，最後編輯時間在這段時間內才當作真的被編輯
+UNCACHED_EDIT_MAX_AGE = t.timedelta(minutes=5)
+# bot 不記得的訊息，記錄編輯時會把內容留下來，最多留幾則
+UNCACHED_CONTENT_LIMIT = 200
+
 
 class log(MyCog):
     @property
@@ -20,34 +25,54 @@ class log(MyCog):
     @property
     def guild_log_channel(self):
         return self.guild.get_channel(settings['id']['channel']['log']['guild'])
-    
+
+    def __init__(self, bot: MyBot):
+        super().__init__(bot)
+        # bot 不記得的訊息: 記錄編輯時留下更新後的內容 (訊息ID → 內容)
+        # 同一則訊息之後再收到更新事件(例如補上連結預覽)時，用來比對內容有沒有變
+        self.uncached_contents: dict[int, str] = {}
+
 
     @commands.Cog.listener()
     async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
         try:
-            if payload.channel_id == None:
+            # 只記錄這個伺服器內的訊息(私訊不記錄)
+            if payload.guild_id != settings['id']['guild']:
                 return
-            
-            try:
-                channel = self.guild.get_channel(payload.channel_id)
-                message = await channel.fetch_message(payload.message_id)
-            except:
-                return
-            
+
+            # 事件本身就附有更新後的訊息, 不用再跟 Discord 抓一次(討論串內的訊息也適用)
+            message = payload.message
             member = message.author
 
             if member.bot:
                 return
 
+            after = payload.data['content']
+
             if payload.cached_message:
                 before = payload.cached_message.content
+            elif message.id in self.uncached_contents:
+                # bot 不記得、但之前記錄過編輯的訊息: 用當時留下來的內容比對
+                before = self.uncached_contents[message.id]
             else:
+                # bot 不記得的訊息無法比對內容，而釘選、重新產生連結預覽等也會觸發這個事件，
+                # 所以用最後編輯時間判斷: 從沒編輯過或很久以前編輯的，就不是這次才被編輯
+                edited_at = message.edited_at
+                if edited_at is None or discord.utils.utcnow() - edited_at > UNCACHED_EDIT_MAX_AGE:
+                    return
                 before = '-'
-            after = payload.data['content']
 
             if before == after:
                 return
-            
+
+            # bot 不記得的訊息: 把更新後的內容留下來(要在送出紀錄之前，緊接著進來的更新事件才比對得到)
+            if not payload.cached_message:
+                self.uncached_contents.pop(message.id, None)
+                self.uncached_contents[message.id] = after
+                if len(self.uncached_contents) > UNCACHED_CONTENT_LIMIT:
+                    # 超過上限時移除最舊的一則
+                    del self.uncached_contents[next(iter(self.uncached_contents))]
+
             # 訊息長度超過1024
             if len(before) > 1024:
                 before = before[:1022] + "……"
@@ -120,7 +145,7 @@ class log(MyCog):
             if invite.max_uses == 0:
                 uses = "∞"
             else:
-                uses = invite.uses
+                uses = invite.max_uses
 
             embed = discord.Embed(title="邀請連結創建",description=inviter.mention, timestamp=t.datetime.now(), color=0xFFDC35)
             embed.set_author(name=inviter, icon_url=inviter.display_avatar)
@@ -238,7 +263,7 @@ class log(MyCog):
         try:
             embed = discord.Embed(title="身份組創建", description=role.mention, timestamp=t.datetime.now(), color=0x0000E3)
             embed.add_field(name="身份組名稱", value=role.name, inline=False)
-            self.guild_log_channel.send(embed=embed)
+            await self.guild_log_channel.send(embed=embed)
             func.time_print(f"身份組創建: {role.name}")
 
         except Exception as e:
@@ -250,7 +275,7 @@ class log(MyCog):
         try:
             embed = discord.Embed(title="身份組刪除", description=role.mention, timestamp=t.datetime.now(), color=0x0000E3)
             embed.add_field(name="身份組名稱", value=role.name, inline=False)
-            self.guild_log_channel.send(embed=embed)
+            await self.guild_log_channel.send(embed=embed)
             func.time_print(f"身份組刪除: {role.name}")
         
         except Exception as e:
