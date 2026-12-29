@@ -201,11 +201,7 @@ class DiceChallenge(MyView):
 class RedOrBlue(MyView):
     def __init__(self, *, timeout=180, user_id):
         super().__init__(timeout=timeout, user_id=user_id)
-        # 讀取玩家資料(沒有紀錄時會拿到初始值)
-        player_data = db.get_red_or_blue(user_id)
-        self.choose_count: int = player_data['choose_count']
-        self.success_count: int = player_data['success_count']
-        self.highest_level: int = player_data['highest_level']
+        self.load_data()
 
         self.now_level: int
         self.right_button: bool  # 紅色False，藍色True
@@ -227,6 +223,14 @@ class RedOrBlue(MyView):
         self.state = "menu"
         self.update_view()
 
+
+    def load_data(self):
+        # 從資料庫讀取玩家最新的資料(沒有紀錄時會拿到初始值)
+        # 每次按按鈕都要重新讀取，不能沿用面板自己記的數字，原因和 DiceChallenge.load_data 相同
+        player_data = db.get_red_or_blue(self.user_id)
+        self.choose_count: int = player_data['choose_count']
+        self.success_count: int = player_data['success_count']
+        self.highest_level: int = player_data['highest_level']
 
     def save_data(self):
         db.save_red_or_blue(self.user_id, self.choose_count, self.success_count, self.highest_level)
@@ -278,6 +282,8 @@ class RedOrBlue(MyView):
 
     async def check_choice(self, interaction: discord.Interaction, choice: bool):
         try:
+            # 從這裡到 save_data 之間不能有 await，否則另一個面板可能在讀取和儲存之間插進來，紀錄又會互相蓋掉
+            self.load_data()
             self.choose_count += 1
             embed = interaction.message.embeds[0].clear_fields()
 
@@ -305,6 +311,7 @@ class RedOrBlue(MyView):
 
     async def show_log(self, interaction: discord.Interaction):
         try:
+            self.load_data()
             embed = interaction.message.embeds[0].clear_fields()
             embed.description = "### 紀錄"
             embed.add_field(name="總選擇次數", value=self.choose_count, inline=False)
