@@ -6,6 +6,7 @@
 寫 SQL 時, 值一律用 ? 佔位符帶入, 不要用 f-string 把變數拼進 SQL。
 """
 import sqlite3
+import time
 from contextlib import contextmanager
 
 
@@ -13,7 +14,7 @@ DB_PATH = "data/data.db"
 
 # 資料表結構的版本, 存在資料庫檔案裡(PRAGMA user_version), 新建的資料庫是 0
 # 之後要改資料表時: 在 init_db() 加一段 if version < N 的升級步驟, 再把這個數字改成 N
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 @contextmanager
@@ -37,9 +38,9 @@ def get_connection():
 
 
 def init_db() -> bool:
-    """建立資料表(bot 載入時呼叫一次), 已經建好就不會動
+    """建立資料表(bot 載入時呼叫一次)；舊版的資料庫會升級成最新的結構，已經是最新的就不會動
 
-    建表和更新版本在同一筆交易內: 中途出錯就全部取消, 下次載入會從頭再做一次。
+    建表、升級和更新版本在同一筆交易內: 中途出錯就全部取消, 下次載入會從頭再做一次。
 
     回傳: 這次有沒有新建資料表(原本沒有資料庫檔案, 或檔案是空的, 才會是 True)
     """
@@ -85,6 +86,21 @@ def init_db() -> bool:
                 """
             )
 
+        if version < 2:
+            # 骰子挑戰每一次擲出的結果：每擲一次新增一筆，之後不會再修改
+            # rolled_at 是 Unix 時間(秒)；result 是每顆骰子的點數連在一起的字串，例如擲出 3、5、2 就是 "352"
+            conn.execute(
+                """
+                CREATE TABLE dice_log (
+                    id         INTEGER PRIMARY KEY,
+                    user_id    INTEGER NOT NULL,
+                    rolled_at  INTEGER NOT NULL,
+                    dice_count INTEGER NOT NULL,
+                    result     TEXT    NOT NULL
+                )
+                """
+            )
+
         if version < SCHEMA_VERSION:
             # PRAGMA 不能用 ? 佔位符; SCHEMA_VERSION 是上面寫死的整數, 不是外部輸入
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -123,8 +139,16 @@ def get_dice(user_id: int) -> dict:
     }
 
 
-def save_dice(user_id: int, total_challenge_count: int, dice_count: int, roll_count: dict):
-    """儲存玩家的骰子挑戰紀錄(沒有就新增, 有就覆蓋)"""
+def save_dice(user_id: int, total_challenge_count: int, dice_count: int, roll_count: dict, rolled: list[int]):
+    """儲存玩家擲了一次骰子挑戰之後的紀錄
+
+    rolled: 這一次擲出的點數，每顆骰子一個 1~6 的整數
+    累計的數字(沒有就新增，有就覆蓋)和這一次擲出的結果(在 dice_log 新增一筆)寫在同一筆交易內，
+    中途出錯就全部取消，不會只存到一半
+    """
+    if not rolled or any(type(point) is not int or not 1 <= point <= 6 for point in rolled):
+        raise ValueError(f"擲出的點數應該是 1~6 的整數: {rolled!r}")
+
     with get_connection() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO dice (user_id, total_challenge_count, dice_count) VALUES (?, ?, ?)",
@@ -133,6 +157,10 @@ def save_dice(user_id: int, total_challenge_count: int, dice_count: int, roll_co
         conn.executemany(
             "INSERT OR REPLACE INTO dice_roll (user_id, dice_count, roll_count) VALUES (?, ?, ?)",
             [(user_id, int(count), rolls) for count, rolls in roll_count.items()]
+        )
+        conn.execute(
+            "INSERT INTO dice_log (user_id, rolled_at, dice_count, result) VALUES (?, ?, ?, ?)",
+            (user_id, int(time.time()), len(rolled), "".join(str(point) for point in rolled))
         )
 
 

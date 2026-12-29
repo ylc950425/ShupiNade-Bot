@@ -131,8 +131,8 @@ class DiceChallenge(MyView):
 
         self.state = "playing"
 
-    def save_data(self):
-        db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count)
+    def save_data(self, rolled: list[int]):
+        db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count, rolled)
 
     def update_view(self):
         for child in self.children:
@@ -162,7 +162,8 @@ class DiceChallenge(MyView):
             else:
                 embed.description = f"### {self.dice_count} 顆\n你在此階段挑戰了 {self.roll_count[str(self.dice_count)]} 次"
 
-            self.save_data()
+            # results 是表符的位置(0~5)，存進資料庫的是點數(1~6)
+            self.save_data([index + 1 for index in results])
             self.update_view()
             await interaction.response.edit_message(embed=embed, view=self)     
 
@@ -351,7 +352,7 @@ class GameCog(MyCog):
         super().__init__(bot)
 
     def cog_load(self):
-        # 建立資料表(已經建好就不會動); 這裡出錯會讓 game 載入失敗
+        # 建立資料表，舊版的資料庫會升級(已經是最新的就不會動)；這裡出錯會讓 game 載入失敗
         if db.init_db():
             func.time_print(f"遊戲資料: 原本沒有資料庫，已建立新的 {db.DB_PATH}")
 

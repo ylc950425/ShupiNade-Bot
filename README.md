@@ -42,7 +42,7 @@
 | 擲硬幣 | 顯示正／反面圖片，統計各面次數 |
 | 二選一遊戲 | 從紅／藍中猜對才能過關，記錄最佳關卡數 |
 
-> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `data/data.db`，每次操作後立即寫入。
+> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `data/data.db`，每次操作後立即寫入。骰子挑戰每一次擲出的點數也會保存。
 
 ### 成員進出管理 (`join.py`)
 - 新成員加入：於歡迎頻道發送自訂歡迎訊息（含規則頻道 Mention）
@@ -218,6 +218,8 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 | `ul <模組名>` | 卸載指定 Cog |
 | `rl <模組名>` | 重新載入指定 Cog |
 
+> `utils/` 裡的程式改過之後要重啟 Bot 才會生效，只用 `rl` 重新載入 `cogs/` 的模組不會更新到。
+
 ---
 
 ## 設定檔說明
@@ -345,9 +347,10 @@ SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案�
 |--------|------|------|
 | `dice` | 骰子挑戰，每位玩家一筆 | `user_id`、`total_challenge_count`（總挑戰次數）、`dice_count`（目前階段的骰子顆數） |
 | `dice_roll` | 骰子挑戰各階段的挑戰次數，每位玩家的每個階段一筆 | `user_id`、`dice_count`（階段的骰子顆數）、`roll_count`（挑戰次數） |
+| `dice_log` | 骰子挑戰每一次擲出的結果，每擲一次一筆，只新增不修改 | `id`（流水號，越大越新）、`user_id`、`rolled_at`（擲的時間，Unix 時間，單位秒）、`dice_count`（這次擲的骰子顆數）、`result`（每顆骰子的點數連在一起，例如擲出 3、5、2 就是 `352`） |
 | `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
 
-> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `utils/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
+> 資料表結構的版本記在資料庫的 `PRAGMA user_version`，目前是版本 2（版本 1 沒有 `dice_log`）。舊版的資料庫會在 Bot 載入 `game` 模組時自動升級，原有的資料不會動。之後要修改資料表時，在 `utils/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
 ---
 
