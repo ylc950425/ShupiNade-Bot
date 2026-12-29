@@ -1,13 +1,13 @@
 import discord
 from discord import ui, ButtonStyle, Interaction
-from define.classes import MyBot, MyCog, MyView
-from define.commands_group import GameCommandsGroup
-import define.functions as func
-import define.database as db
+from utils.classes import MyBot, MyCog, MyView
+from utils.commands_group import GameCommandsGroup
+import utils.functions as func
+import utils.database as db
 import random
 
 
-# 玩家的遊戲紀錄存在資料庫(define/database.py), 骰子表符在 settings.json 的 dice_emoji
+# 玩家的遊戲紀錄存在資料庫(utils/database.py), 骰子表符在 settings.json 的 dice_emoji
 settings = func.read_json("settings")
 
 

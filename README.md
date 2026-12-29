@@ -100,7 +100,8 @@
 ├── app.py                    # Bot 入口點，含終端機 load/unload/reload 指令
 ├── requirements.txt          # Python 相依套件清單
 ├── .env                      # BOT_TOKEN 與 YOUTUBE_API_KEY
-├── define/
+├── utils/                    # 各模組共用的程式
+│   ├── __init__.py           # 讓 Python 把 utils 當成本專案的套件（內容只有註解，不可刪）
 │   ├── classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
 │   ├── functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
 │   ├── commands_group.py     # 斜線指令群組與權限檢查
@@ -338,7 +339,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 ### `data/data.db`
 
-SQLite 資料庫，由 `define/database.py` 存取，無需手動編輯。檔案不存在時，Bot 載入 `game` 模組會自動建立。
+SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案不存在時，Bot 載入 `game` 模組會自動建立。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|
@@ -346,7 +347,7 @@ SQLite 資料庫，由 `define/database.py` 存取，無需手動編輯。檔案
 | `dice_roll` | 骰子挑戰各階段的挑戰次數，每位玩家的每個階段一筆 | `user_id`、`dice_count`（階段的骰子顆數）、`roll_count`（挑戰次數） |
 | `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
 
-> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `define/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
+> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `utils/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
 ---
 

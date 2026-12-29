@@ -1,8 +1,8 @@
 from dotenv import load_dotenv
 import os
 import sys
-import define.functions as func
-from define.classes import MyBot
+import utils.functions as func
+from utils.classes import MyBot
 import asyncio
 
 

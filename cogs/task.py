@@ -1,6 +1,6 @@
 from discord.ext import tasks
-from define.classes import MyBot, MyCog
-import define.functions as func
+from utils.classes import MyBot, MyCog
+import utils.functions as func
 import datetime as t
 import random
 

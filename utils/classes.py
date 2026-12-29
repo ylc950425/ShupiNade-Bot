@@ -1,6 +1,6 @@
 import discord
 from discord.ext import commands
-import define.functions as func
+import utils.functions as func
 import os
 from pathlib import Path
 import aiohttp

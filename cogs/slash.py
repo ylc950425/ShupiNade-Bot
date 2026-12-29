@@ -1,9 +1,9 @@
 import discord
 from discord import ui, app_commands, Interaction
 from discord.ext import commands
-from define.classes import MyBot, MyCog, MyView, MyModal
-from define.commands_group import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
-import define.functions as func
+from utils.classes import MyBot, MyCog, MyView, MyModal
+from utils.commands_group import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
+import utils.functions as func
 import emoji
 import asyncio
 
