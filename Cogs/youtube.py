@@ -1426,7 +1426,7 @@ class youtube(MyCog):
             if func.is_youtube_url(url):
                 try:
                     video_id = re.findall(r'[a-zA-Z0-9-_]{11}', url)[0]
-                    image_url = f'https://img.youtube.com/vi/{video_id}/maxresdefault.jpg'
+                    image_url = get_thumbnail_url((await self.get_video_data(video_id))[0])
 
                     embed = discord.Embed()
                     embed.set_image(url=image_url)
