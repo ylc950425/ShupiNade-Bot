@@ -7,6 +7,7 @@ import Define.Functions as func
 import datetime as t
 import pytchat
 from pytchat import LiveChatAsync
+from pytchat import util as pytchat_util
 import asyncio
 import re
 import os
@@ -35,6 +36,23 @@ settings = func.read_json("settings")
 youtube_data = func.read_json("youtube_data")
 
 youtube_data_dirty = False
+
+
+# pytchat 原本找頻道ID的做法是抓 YouTube 網頁, 託管主機上抓不到(InvalidVideoIdException)。
+# 這裡換成先從直播清單拿頻道ID(來自 YouTube Data API), 清單裡沒有才用 pytchat 原本的做法。
+# reload 時這段會重新執行, 所以要拿最原始的函式, 不能把上一次換上去的再包一層。
+_pytchat_get_channelid_async = getattr(
+    pytchat_util.get_channelid_async, "original", pytchat_util.get_channelid_async
+)
+
+async def get_channelid_async(client, video_id: str) -> str:
+    for stream in youtube_data['streams']:
+        if stream['id'] == video_id and stream.get('channel_id'):
+            return stream['channel_id']
+    return await _pytchat_get_channelid_async(client, video_id)
+
+get_channelid_async.original = _pytchat_get_channelid_async
+pytchat_util.get_channelid_async = get_channelid_async
 
 
 PLAYLIST_ID = youtube_data['playlist_id']
@@ -1046,6 +1064,7 @@ class youtube(MyCog):
 
                 stream_item = {
                     "id": video_id,
+                    "channel_id": video_data['snippet']['channelId'],
                     "start_check": False,
                     "live": False,
                     "start_time": video_data['liveStreamingDetails']['scheduledStartTime'],
