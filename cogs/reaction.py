@@ -1,7 +1,7 @@
 import discord
 from discord.ext import commands
-from Define.Classes import MyBot, MyCog
-import Define.Functions as func
+from define.classes import MyBot, MyCog
+import define.functions as func
 
 
 settings = func.read_json("settings")

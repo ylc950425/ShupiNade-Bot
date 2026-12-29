@@ -1,5 +1,5 @@
 import discord
-import Define.Functions as func
+import define.functions as func
 
 
 settings = func.read_json("settings")

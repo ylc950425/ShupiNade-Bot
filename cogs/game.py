@@ -1,14 +1,14 @@
 import discord
 from discord import ui, ButtonStyle, Interaction
-from Define.Classes import MyBot, MyCog, MyView
-from Define.CommandsGroup import GameCommandsGroup
-import Define.Functions as func
-import database.Database as db
+from define.classes import MyBot, MyCog, MyView
+from define.commands_group import GameCommandsGroup
+import define.functions as func
+import define.database as db
 import random
 
 
 settings = func.read_json("settings")
-# 玩家的遊戲紀錄存在資料庫(database/Database.py), game_data.json 只剩骰子表符等設定
+# 玩家的遊戲紀錄存在資料庫(define/database.py), game_data.json 只剩骰子表符等設定
 game_data = func.read_json("game_data")
 
 

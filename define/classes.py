@@ -1,6 +1,6 @@
 import discord
 from discord.ext import commands
-import Define.Functions as func
+import define.functions as func
 import os
 from pathlib import Path
 import aiohttp
@@ -75,10 +75,10 @@ class MyBot(commands.Bot):
         _bot = self
     
     async def load_extensions(self):
-        for filename in os.listdir("./Cogs"):
+        for filename in os.listdir("./cogs"):
             try:
                 if filename.endswith(".py"):
-                    await self.load_extension(f"Cogs.{filename[:-3]}")
+                    await self.load_extension(f"cogs.{filename[:-3]}")
                     func.time_print(f"Load {filename}")
 
             except Exception as e:

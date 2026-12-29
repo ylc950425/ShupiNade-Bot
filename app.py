@@ -1,8 +1,8 @@
 from dotenv import load_dotenv
 import os
 import sys
-import Define.Functions as func
-from Define.Classes import MyBot
+import define.functions as func
+from define.classes import MyBot
 import asyncio
 
 
@@ -48,17 +48,17 @@ async def stdin_reader():
         # load/reload/unload 指令
         try:
             if cmd == "l":
-                await bot.load_extension(f"Cogs.{args[0]}")
+                await bot.load_extension(f"cogs.{args[0]}")
                 func.time_print(f"Load {args[0]}.py")
                 await bot.tree.sync()
 
             elif cmd == "rl":
-                await bot.reload_extension(f"Cogs.{args[0]}")
+                await bot.reload_extension(f"cogs.{args[0]}")
                 func.time_print(f"Reload {args[0]}.py")
                 await bot.tree.sync()
 
             elif cmd == "ul":
-                await bot.unload_extension(f"Cogs.{args[0]}")
+                await bot.unload_extension(f"cogs.{args[0]}")
                 func.time_print(f"Unload {args[0]}.py")
                 await bot.tree.sync()
             

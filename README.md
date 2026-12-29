@@ -100,13 +100,12 @@
 ├── app.py                    # Bot 入口點，含終端機 load/unload/reload 指令
 ├── requirements.txt          # Python 相依套件清單
 ├── .env                      # BOT_TOKEN 與 YOUTUBE_API_KEY
-├── Define/
-│   ├── Classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
-│   ├── Functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
-│   └── CommandsGroup.py      # 斜線指令群組與權限檢查
-├── database/
-│   └── Database.py           # SQLite 資料庫存取（玩家的遊戲紀錄）
-├── Cogs/
+├── define/
+│   ├── classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
+│   ├── functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
+│   ├── commands_group.py     # 斜線指令群組與權限檢查
+│   └── database.py           # SQLite 資料庫存取（玩家的遊戲紀錄）
+├── cogs/
 │   ├── game.py               # 小遊戲
 │   ├── join.py               # 成員進出處理
 │   ├── log.py                # 事件記錄
@@ -190,11 +189,11 @@ YouTube 監控會將直播縮圖暫存於 `image/`，請確保此資料夾存在
 python app.py
 ```
 
-Bot 啟動後會自動載入 `Cogs/` 下所有 `.py` 模組，並同步斜線指令至 Discord。
+Bot 啟動後會自動載入 `cogs/` 下所有 `.py` 模組，並同步斜線指令至 Discord。
 
 ### 終端機指令
 
-Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `Cogs/` 下的檔名，不含副檔名）：
+Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `cogs/` 下的檔名，不含副檔名）：
 
 | 指令 | 說明 |
 |------|------|
@@ -336,7 +335,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 ### `jsonfile/data.db`
 
-SQLite 資料庫，由 `database/Database.py` 存取，Bot 載入 `game` 模組時自動建立，無需手動編輯。
+SQLite 資料庫，由 `define/database.py` 存取，Bot 載入 `game` 模組時自動建立，無需手動編輯。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|
@@ -344,7 +343,7 @@ SQLite 資料庫，由 `database/Database.py` 存取，Bot 載入 `game` 模組�
 | `dice_roll` | 骰子挑戰各階段的挑戰次數，每位玩家的每個階段一筆 | `user_id`、`dice_count`（階段的骰子顆數）、`roll_count`（挑戰次數） |
 | `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
 
-> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `Database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
+> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `define/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
 ---
 

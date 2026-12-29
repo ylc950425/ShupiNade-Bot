@@ -1,9 +1,9 @@
 import discord
 from discord import Interaction, ui
 from discord.ext import tasks
-from Define.Classes import MyBot, MyCog, MyView, MyModal, get_method_path, print_error, send_error_to_panel
-from Define.CommandsGroup import YoutubeCommandsGroup
-import Define.Functions as func
+from define.classes import MyBot, MyCog, MyView, MyModal, get_method_path, print_error, send_error_to_panel
+from define.commands_group import YoutubeCommandsGroup
+import define.functions as func
 import datetime as t
 import pytchat
 from pytchat import LiveChatAsync

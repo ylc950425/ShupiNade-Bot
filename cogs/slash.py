@@ -1,9 +1,9 @@
 import discord
 from discord import ui, app_commands, Interaction
 from discord.ext import commands
-from Define.Classes import MyBot, MyCog, MyView, MyModal
-from Define.CommandsGroup import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
-import Define.Functions as func
+from define.classes import MyBot, MyCog, MyView, MyModal
+from define.commands_group import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
+import define.functions as func
 import emoji
 import asyncio
 
@@ -112,7 +112,7 @@ class ReactionRoleAddModal(MyModal):
             }
             settings['reaction_role'].append(reaction_role_dict)
             func.write_json("settings", settings)
-            await self.bot.reload_extension("Cogs.reaction")
+            await self.bot.reload_extension("cogs.reaction")
 
             panel_embed = interaction.message.embeds[0].add_field(
                 name = f"{emoji_str}",
@@ -155,7 +155,7 @@ class ReactionRoleRemoveModal(MyModal):
             delete_index = int(self.delete_target.component.values[0])
             reaction_role = settings['reaction_role'].pop(delete_index)
             func.write_json("settings", settings)
-            await self.bot.reload_extension("Cogs.reaction")
+            await self.bot.reload_extension("cogs.reaction")
 
             panel_embed = interaction.message.embeds[0].remove_field(delete_index)
             embed = discord.Embed(title="刪除完成", color=0xFF0000)
