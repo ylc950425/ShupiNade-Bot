@@ -42,7 +42,7 @@
 | 擲硬幣 | 顯示正／反面圖片，統計各面次數 |
 | 二選一遊戲 | 從紅／藍中猜對才能過關，記錄最佳關卡數 |
 
-> 遊戲存檔採髒標記（dirty flag）機制，每分鐘自動寫回 `game_data.json`，Cog 卸載時也會存檔。
+> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `jsonfile/data.db`，每次操作後立即寫入。
 
 ### 成員進出管理 (`join.py`)
 - 新成員加入：於歡迎頻道發送自訂歡迎訊息（含規則頻道 Mention）
@@ -104,6 +104,8 @@
 │   ├── Classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
 │   ├── Functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
 │   └── CommandsGroup.py      # 斜線指令群組與權限檢查
+├── database/
+│   └── Database.py           # SQLite 資料庫存取（玩家的遊戲紀錄）
 ├── Cogs/
 │   ├── game.py               # 小遊戲
 │   ├── join.py               # 成員進出處理
@@ -117,7 +119,8 @@
 └── jsonfile/
     ├── settings.json         # 伺服器設定（ID、功能開關等）
     ├── youtube_data.json     # YouTube 監控資料
-    └── game_data.json        # 遊戲玩家存檔
+    ├── game_data.json        # 遊戲設定（骰子表符）
+    └── data.db               # SQLite 資料庫：玩家的遊戲紀錄（由程式自動建立）
 ```
 
 > 注意：`jsonfile/` 資料夾在不同伺服器的部署環境中內容不同，請勿混用。本專案內以 `jsonfile-su/`、`jsonfile-kanade/` 保存兩份範本，部署時需將對應的一份放置為 `jsonfile/`。
@@ -174,6 +177,8 @@ jsonfile/
 ```
 
 > 部署時資料夾名稱固定為 `jsonfile`，不加 `-su` 或 `-kanade` 後綴。兩個 Bot 各自部署在不同伺服器上，每個環境只有一份 `jsonfile/`。
+
+> `jsonfile/data.db`（玩家遊戲紀錄的資料庫）不需要事先準備，Bot 第一次載入 `game` 模組時會自動建立。更新程式時不要覆蓋或刪除這個檔案，否則玩家的紀錄會消失。
 
 ### 3. 建立 `image/` 資料夾
 
@@ -317,15 +322,29 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 ### `jsonfile/game_data.json`
 
-由程式自動維護，記錄骰子表符與所有玩家的遊戲進度，無需手動編輯。基本結構如下：
+記錄骰子表符，程式只讀取、不會寫入。基本結構如下：
 
 ```jsonc
 {
     "red_or_blue": { "ranking": [] },   // 二選一遊戲排名
     "dice": { "emoji": [] },            // 骰子點數對應的表符清單
-    "player": {}                        // 各玩家存檔（以 user_id 為鍵）
+    "player": {}                        // 舊版的玩家存檔（以 user_id 為鍵），見下方說明
 }
 ```
+
+> 玩家的遊戲紀錄已改存在 `jsonfile/data.db`。`player` 是舊版留下的資料：資料庫第一次建立時，程式會把它搬進資料庫一次，之後不再讀寫。
+
+### `jsonfile/data.db`
+
+SQLite 資料庫，由 `database/Database.py` 存取，Bot 載入 `game` 模組時自動建立，無需手動編輯。
+
+| 資料表 | 內容 | 欄位 |
+|--------|------|------|
+| `dice` | 骰子挑戰，每位玩家一筆 | `user_id`、`total_challenge_count`（總挑戰次數）、`dice_count`（目前階段的骰子顆數） |
+| `dice_roll` | 骰子挑戰各階段的挑戰次數，每位玩家的每個階段一筆 | `user_id`、`dice_count`（階段的骰子顆數）、`roll_count`（挑戰次數） |
+| `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
+
+> 資料表結構的版本記在資料庫的 `PRAGMA user_version`。之後要修改資料表時，在 `Database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
 ---
 

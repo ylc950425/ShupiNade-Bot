@@ -1,15 +1,15 @@
 import discord
 from discord import ui, ButtonStyle, Interaction
-from discord.ext import tasks
 from Define.Classes import MyBot, MyCog, MyView
 from Define.CommandsGroup import GameCommandsGroup
 import Define.Functions as func
+import database.Database as db
 import random
 
 
 settings = func.read_json("settings")
+# 玩家的遊戲紀錄存在資料庫(database/Database.py), game_data.json 只剩骰子表符等設定
 game_data = func.read_json("game_data")
-game_data_dirty = False
 
 
 # 骰子
@@ -124,20 +124,8 @@ class Dice(MyView):
 class DiceChallenge(MyView):
     def __init__(self, *, timeout=180, user_id):
         super().__init__(timeout=timeout, user_id=user_id)
-        # 預設玩家資料
-        player_data = game_data['player'].setdefault(
-            str(user_id),
-            {}
-        ).setdefault(
-            "dice",
-            {
-                "total_challenge_count": 0,
-                "dice_count": 2,
-                "roll_count": {
-                    "2": 0
-                }
-            }
-        )
+        # 讀取玩家資料(沒有紀錄時會拿到初始值)
+        player_data = db.get_dice(user_id)
         self.total_challenge_count: int = player_data['total_challenge_count']
         self.dice_count: int = player_data['dice_count']
         self.roll_count: dict = player_data['roll_count']
@@ -145,13 +133,7 @@ class DiceChallenge(MyView):
         self.state = "playing"
 
     def save_data(self):
-        global game_data_dirty
-        game_data['player'][str(self.user_id)]['dice'] = {
-            "total_challenge_count": self.total_challenge_count,
-            "dice_count": self.dice_count,
-            "roll_count": self.roll_count
-        }
-        game_data_dirty = True
+        db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count)
 
     def update_view(self):
         for child in self.children:
@@ -211,18 +193,8 @@ class DiceChallenge(MyView):
 class RedOrBlue(MyView):
     def __init__(self, *, timeout=180, user_id):
         super().__init__(timeout=timeout, user_id=user_id)
-        # 預設玩家資料
-        player_data = game_data['player'].setdefault(
-            str(user_id),
-            {}
-        ).setdefault(
-            "red_or_blue",
-            {
-                "choose_count": 0,
-                "success_count": 0,
-                "highest_level": 1
-            }
-        )
+        # 讀取玩家資料(沒有紀錄時會拿到初始值)
+        player_data = db.get_red_or_blue(user_id)
         self.choose_count: int = player_data['choose_count']
         self.success_count: int = player_data['success_count']
         self.highest_level: int = player_data['highest_level']
@@ -249,13 +221,7 @@ class RedOrBlue(MyView):
 
 
     def save_data(self):
-        global game_data_dirty
-        game_data['player'][str(self.user_id)]['red_or_blue'] = {
-            "choose_count": self.choose_count,
-            "success_count": self.success_count,
-            "highest_level": self.highest_level
-        }
-        game_data_dirty = True
+        db.save_red_or_blue(self.user_id, self.choose_count, self.success_count, self.highest_level)
 
         # flag = False
         # for index, player in game_data['red_or_blue']['ranking']:
@@ -386,26 +352,11 @@ class game(MyCog):
         super().__init__(bot)
 
     def cog_load(self):
-        self.minute_loop.start()
-
-    def cog_unload(self):
-        self.minute_loop.cancel()
-
-        global game_data_dirty
-        if game_data_dirty:
-            func.write_json("game_data", game_data)
-            game_data_dirty = False
-
-    @tasks.loop(minutes=1)
-    async def minute_loop(self):
-        try:
-            # 每分鐘存檔
-            global game_data_dirty
-            if game_data_dirty:
-                func.write_json("game_data", game_data)
-                game_data_dirty = False
-        except Exception as e:
-            await self.report_error(e)
+        # 建立資料表; 資料庫是新的時候, 會把 game_data.json 裡的玩家資料搬進去
+        # 這裡出錯會讓 game 載入失敗: 資料沒搬成功就不開放遊戲, 免得新舊紀錄各存一邊
+        imported = db.init_db(game_data.get('player', {}))
+        if imported is not None:
+            func.time_print(f"遊戲資料: 已將 game_data.json 的 {imported} 位玩家搬到資料庫")
 
 
     gameCommandsGroup = GameCommandsGroup()
