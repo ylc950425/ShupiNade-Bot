@@ -123,13 +123,18 @@ class Dice(MyView):
 class DiceChallenge(MyView):
     def __init__(self, *, timeout=180, user_id):
         super().__init__(timeout=timeout, user_id=user_id)
-        # 讀取玩家資料(沒有紀錄時會拿到初始值)
-        player_data = db.get_dice(user_id)
+        self.load_data()
+
+        self.state = "playing"
+
+    def load_data(self):
+        # 從資料庫讀取玩家最新的資料(沒有紀錄時會拿到初始值)
+        # 每次按按鈕都要重新讀取，不能沿用面板自己記的數字：
+        # 同一個人同時開兩個面板時，另一個面板可能已經擲過，用舊數字去存會把對方剛存的紀錄蓋掉
+        player_data = db.get_dice(self.user_id)
         self.total_challenge_count: int = player_data['total_challenge_count']
         self.dice_count: int = player_data['dice_count']
         self.roll_count: dict = player_data['roll_count']
-
-        self.state = "playing"
 
     def save_data(self, rolled: list[int]):
         db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count, rolled)
@@ -143,6 +148,8 @@ class DiceChallenge(MyView):
     async def roll(self, interaction: discord.Interaction, button: ui.Button):
         try:
             self.state = "playing"
+            # 從這裡到 save_data 之間不能有 await，否則另一個面板可能在讀取和儲存之間插進來，紀錄又會互相蓋掉
+            self.load_data()
             # 總挑戰次數以及當前階段挑戰次數+1
             self.total_challenge_count += 1
             self.roll_count[str(self.dice_count)] += 1
@@ -174,6 +181,7 @@ class DiceChallenge(MyView):
     async def show_log(self, interaction: discord.Interaction, button: ui.Button):
         try:
             self.state = "log"
+            self.load_data()
 
             embed = interaction.message.embeds[0].clear_fields()
             embed.description = "### 紀錄"
