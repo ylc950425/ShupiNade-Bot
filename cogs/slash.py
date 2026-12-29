@@ -169,7 +169,7 @@ class ReactionRoleRemoveModal(MyModal):
             self.report_error(e)
 
 
-class slash(MyCog):
+class SlashCog(MyCog):
     def __init__(self, bot: MyBot):
         super().__init__(bot)
 
@@ -450,4 +450,4 @@ class slash(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(slash(bot))
+    await bot.add_cog(SlashCog(bot))

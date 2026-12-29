@@ -12,7 +12,7 @@ first_person = settings['functions']['first_person']
 guild = settings['guild']
 
 
-class task(MyCog):
+class TaskCog(MyCog):
     @property
     def lobby_channel(self):
         return self.guild.get_channel(settings['id']['channel']['chat']['lobby'])
@@ -80,4 +80,4 @@ class task(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(task(bot))
+    await bot.add_cog(TaskCog(bot))

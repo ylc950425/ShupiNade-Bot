@@ -592,7 +592,7 @@ class ViewsCheckRemoveView(MyView):
 
 
 # 新影片紀錄
-class youtube_log:
+class YoutubeLog:
     @property
     def guild(self):
         return self.bot.get_guild(settings['id']['guild'])
@@ -750,7 +750,7 @@ class youtube_log:
             await self.rename_stream_chat_channel("nolive")
 
 
-class youtube(MyCog):
+class YoutubeCog(MyCog):
     @property
     def oshi_chat_channel(self):
         return self.guild.get_channel(settings['id']['channel']['chat']['oshi'])
@@ -761,7 +761,7 @@ class youtube(MyCog):
 
     def __init__(self, bot):
         super().__init__(bot)
-        self.log = youtube_log(bot)
+        self.log = YoutubeLog(bot)
         self.livechat_dict: dict[str, asyncio.Task] = {}
 
     async def cog_load(self):
@@ -1464,4 +1464,4 @@ class youtube(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(youtube(bot))
+    await bot.add_cog(YoutubeCog(bot))

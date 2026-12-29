@@ -13,7 +13,7 @@ message_id_set = {
 }
 
 
-class reaction(MyCog):
+class ReactionCog(MyCog):
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
@@ -71,4 +71,4 @@ class reaction(MyCog):
         
 
 async def setup(bot: MyBot):
-    await bot.add_cog(reaction(bot))
+    await bot.add_cog(ReactionCog(bot))

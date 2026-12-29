@@ -14,7 +14,7 @@ member_counter_enable: bool = settings['functions']['member_counter']['enable']
 member_counter_str: str = settings['functions']['member_counter']['name']
 
 
-class join(MyCog):
+class JoinCog(MyCog):
 
     async def count(self):
         try:
@@ -90,4 +90,4 @@ class join(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(join(bot))
+    await bot.add_cog(JoinCog(bot))

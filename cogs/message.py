@@ -245,7 +245,7 @@ class Penalty:
         await self.penalty_channel.send(embed=embed)
 
 
-class message(MyCog):
+class MessageCog(MyCog):
     def __init__(self, bot):
         super().__init__(bot)
         self.message_log_list = MessageLogList(bot)
@@ -358,4 +358,4 @@ class message(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(message(bot))
+    await bot.add_cog(MessageCog(bot))

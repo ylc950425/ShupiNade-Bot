@@ -13,7 +13,7 @@ UNCACHED_EDIT_MAX_AGE = t.timedelta(minutes=5)
 UNCACHED_CONTENT_LIMIT = 200
 
 
-class log(MyCog):
+class LogCog(MyCog):
     @property
     def message_log_channel(self):
         return self.guild.get_channel(settings['id']['channel']['log']['message'])
@@ -357,4 +357,4 @@ class log(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(log(bot))
+    await bot.add_cog(LogCog(bot))

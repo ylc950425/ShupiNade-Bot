@@ -347,7 +347,7 @@ class CoinToss(MyView):
             self.report_error(e)
 
 
-class game(MyCog):
+class GameCog(MyCog):
     def __init__(self, bot: MyBot):
         super().__init__(bot)
 
@@ -403,4 +403,4 @@ class game(MyCog):
 
 
 async def setup(bot: MyBot):
-    await bot.add_cog(game(bot))
+    await bot.add_cog(GameCog(bot))
