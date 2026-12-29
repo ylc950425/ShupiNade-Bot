@@ -353,7 +353,7 @@ class GameCog(MyCog):
     def cog_load(self):
         # 建立資料表(已經建好就不會動); 這裡出錯會讓 game 載入失敗
         if db.init_db():
-            func.time_print(f"遊戲資料: 原本沒有資料庫, 已建立新的 {db.DB_PATH}")
+            func.time_print(f"遊戲資料: 原本沒有資料庫，已建立新的 {db.DB_PATH}")
 
 
     gameCommandsGroup = GameCommandsGroup()
