@@ -18,7 +18,7 @@ _background_tasks: set[asyncio.Task] = set()
 
 
 def get_method_path(frame):
-    """取得呼叫 report_error 的函式位置，例如 youtube.youtube.streams_check"""
+    """取得呼叫 report_error 的函式位置，例如 youtube.YoutubeCog.streams_check"""
     code = frame.f_code
     path = Path(code.co_filename)
     return f"{path.stem}.{code.co_qualname}"

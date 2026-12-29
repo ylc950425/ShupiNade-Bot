@@ -42,7 +42,7 @@
 | 擲硬幣 | 顯示正／反面圖片，統計各面次數 |
 | 二選一遊戲 | 從紅／藍中猜對才能過關，記錄最佳關卡數 |
 
-> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `jsonfile/data.db`，每次操作後立即寫入。
+> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `data/data.db`，每次操作後立即寫入。
 
 ### 成員進出管理 (`join.py`)
 - 新成員加入：於歡迎頻道發送自訂歡迎訊息（含規則頻道 Mention）
@@ -115,14 +115,31 @@
 │   ├── task.py               # 定時任務
 │   └── youtube.py            # YouTube 頻道監控
 ├── image/                    # YouTube 直播縮圖暫存資料夾（需存在）
-└── jsonfile/
-    ├── settings.json         # 伺服器設定（ID、功能開關等）
+└── data/                     # 每個 Bot 各自的資料（不進版控）
+    ├── settings.json         # 伺服器設定（ID、功能開關、骰子表符等）
     ├── youtube_data.json     # YouTube 監控資料
-    ├── game_data.json        # 遊戲設定（骰子表符）
     └── data.db               # SQLite 資料庫：玩家的遊戲紀錄（由程式自動建立）
 ```
 
-> 注意：`jsonfile/` 資料夾在不同伺服器的部署環境中內容不同，請勿混用。本專案內以 `jsonfile-su/`、`jsonfile-kanade/` 保存兩份範本，部署時需將對應的一份放置為 `jsonfile/`。
+> 資料夾和 `.py` 檔名一律用小寫；部署的主機（Linux）會區分大小寫，名稱大小寫不一致時模組會載入失敗。
+
+> 注意：`.env` 和 `data/` 的內容每個 Bot 都不同，請勿混用。開發用的電腦上，兩個 Bot 各自的這兩樣放在 `bots/`（不進版控），部署時把對應那一份的 `.env` 和 `data/` 放到主機上與 `app.py` 同層的位置：
+>
+> ```
+> bots/
+> ├── su/
+> │   ├── .env
+> │   └── data/
+> │       ├── settings.json
+> │       ├── youtube_data.json
+> │       └── data.db
+> └── kanade/
+>     ├── .env
+>     └── data/
+>         ├── settings.json
+>         ├── youtube_data.json
+>         └── data.db
+> ```
 
 ---
 
@@ -164,20 +181,19 @@ BOT_TOKEN=你的_Bot_Token
 YOUTUBE_API_KEY=你的_YouTube_Data_API_金鑰
 ```
 
-### 2. 準備 `jsonfile/` 資料夾
+### 2. 準備 `data/` 資料夾
 
-根據要部署的 Bot（su 或 kanade），將對應的設定檔放入 `jsonfile/` 資料夾：
+根據要部署的 Bot（su 或 kanade），將對應的設定檔放入 `data/` 資料夾：
 
 ```
-jsonfile/
+data/
 ├── settings.json
-├── youtube_data.json
-└── game_data.json
+└── youtube_data.json
 ```
 
-> 部署時資料夾名稱固定為 `jsonfile`，不加 `-su` 或 `-kanade` 後綴。兩個 Bot 各自部署在不同伺服器上，每個環境只有一份 `jsonfile/`。
+> 兩個 Bot 各自部署在不同主機上，每個環境只有一份 `data/`。
 
-> `jsonfile/data.db`（玩家遊戲紀錄的資料庫）不需要事先準備，Bot 第一次載入 `game` 模組時會自動建立。更新程式時不要覆蓋或刪除這個檔案，否則玩家的紀錄會消失。
+> `data/data.db`（玩家遊戲紀錄的資料庫）不需要事先準備：`data/` 裡沒有這個檔案時，Bot 載入 `game` 模組會自動建立一個空的，並在終端機顯示「原本沒有資料庫, 已建立新的 data/data.db」。更新程式時不要覆蓋或刪除這個檔案，否則玩家的紀錄會消失。
 
 ### 3. 建立 `image/` 資料夾
 
@@ -205,7 +221,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 ## 設定檔說明
 
-### `jsonfile/settings.json`
+### `data/settings.json`
 
 ```jsonc
 {
@@ -285,11 +301,12 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
     "guild": {
         "kanade": false,  // true 則啟用 kanade 專屬功能（星期一任務等）
         "su": true
-    }
+    },
+    "dice_emoji": ["1 點的表符", "2 點的表符", "3 點的表符", "4 點的表符", "5 點的表符", "6 點的表符"]  // 小遊戲的骰子表符，依序共 6 個
 }
 ```
 
-### `jsonfile/youtube_data.json`
+### `data/youtube_data.json`
 
 ```jsonc
 {
@@ -319,23 +336,9 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 > YouTube Data API 金鑰改由 `.env` 的 `YOUTUBE_API_KEY` 提供，不再寫在此檔案中。
 
-### `jsonfile/game_data.json`
+### `data/data.db`
 
-記錄骰子表符，程式只讀取、不會寫入。基本結構如下：
-
-```jsonc
-{
-    "red_or_blue": { "ranking": [] },   // 二選一遊戲排名
-    "dice": { "emoji": [] },            // 骰子點數對應的表符清單
-    "player": {}                        // 舊版的玩家存檔（以 user_id 為鍵），見下方說明
-}
-```
-
-> 玩家的遊戲紀錄已改存在 `jsonfile/data.db`。`player` 是舊版留下的資料：資料庫第一次建立時，程式會把它搬進資料庫一次，之後不再讀寫。
-
-### `jsonfile/data.db`
-
-SQLite 資料庫，由 `define/database.py` 存取，Bot 載入 `game` 模組時自動建立，無需手動編輯。
+SQLite 資料庫，由 `define/database.py` 存取，無需手動編輯。檔案不存在時，Bot 載入 `game` 模組會自動建立。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|

@@ -4,3 +4,4 @@ test.py
 *.db
 *.db-journal
 *.tmp
+bots/

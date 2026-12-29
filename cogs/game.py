@@ -7,9 +7,8 @@ import define.database as db
 import random
 
 
+# 玩家的遊戲紀錄存在資料庫(define/database.py), 骰子表符在 settings.json 的 dice_emoji
 settings = func.read_json("settings")
-# 玩家的遊戲紀錄存在資料庫(define/database.py), game_data.json 只剩骰子表符等設定
-game_data = func.read_json("game_data")
 
 
 # 骰子
@@ -90,7 +89,7 @@ class Dice(MyView):
                 self.log_list.clear()
 
             # 生成並紀錄這次的結果
-            emoji = game_data['dice']['emoji']
+            emoji = settings['dice_emoji']
             result_str = "".join(f"\n{random.choice(emoji)}" if num == 10 else random.choice(emoji) for num in range(self.dice_count))
             self.result_log.append(
                 {
@@ -151,7 +150,7 @@ class DiceChallenge(MyView):
             results = [random.randint(0, 5) for _ in range(self.dice_count)]
             # set會去掉重複值，用以檢查結果是否相同
             same_flag = (len(set(results)) == 1)
-            result_str = "".join(game_data['dice']['emoji'][index] for index in results)
+            result_str = "".join(settings['dice_emoji'][index] for index in results)
 
             embed = interaction.message.embeds[0].clear_fields()
             embed.add_field(name="本次結果", value=result_str)
@@ -352,11 +351,9 @@ class GameCog(MyCog):
         super().__init__(bot)
 
     def cog_load(self):
-        # 建立資料表; 資料庫是新的時候, 會把 game_data.json 裡的玩家資料搬進去
-        # 這裡出錯會讓 game 載入失敗: 資料沒搬成功就不開放遊戲, 免得新舊紀錄各存一邊
-        imported = db.init_db(game_data.get('player', {}))
-        if imported is not None:
-            func.time_print(f"遊戲資料: 已將 game_data.json 的 {imported} 位玩家搬到資料庫")
+        # 建立資料表(已經建好就不會動); 這裡出錯會讓 game 載入失敗
+        if db.init_db():
+            func.time_print(f"遊戲資料: 原本沒有資料庫, 已建立新的 {db.DB_PATH}")
 
 
     gameCommandsGroup = GameCommandsGroup()

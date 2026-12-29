@@ -7,14 +7,14 @@ import traceback
 
 def read_json(jsonfile: str):
     """讀取 json 檔案"""
-    with open(f"jsonfile/{jsonfile}.json", "r", encoding="utf-8") as f:
+    with open(f"data/{jsonfile}.json", "r", encoding="utf-8") as f:
         return json.load(f)
 
 def write_json(jsonfile: str, content: dict):
     """寫入 json 檔案
     先寫到暫存檔, 寫完再取代原檔; 這樣寫到一半 bot 被關掉或出錯時, 原檔還是完整的
     """
-    path = f"jsonfile/{jsonfile}.json"
+    path = f"data/{jsonfile}.json"
     tmp_path = f"{path}.tmp"
 
     with open(tmp_path, "w", encoding="utf-8") as f:
