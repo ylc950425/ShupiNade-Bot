@@ -11,9 +11,19 @@ def read_json(jsonfile: str):
         return json.load(f)
 
 def write_json(jsonfile: str, content: dict):
-    """寫入 json 檔案"""
-    with open(f"jsonfile/{jsonfile}.json", "w", encoding="utf-8") as f:
+    """寫入 json 檔案
+    先寫到暫存檔, 寫完再取代原檔; 這樣寫到一半 bot 被關掉或出錯時, 原檔還是完整的
+    """
+    path = f"jsonfile/{jsonfile}.json"
+    tmp_path = f"{path}.tmp"
+
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(content, f, indent=4, ensure_ascii=False)
+        # 確定內容已經寫進磁碟再取代原檔
+        f.flush()
+        os.fsync(f.fileno())
+
+    os.replace(tmp_path, path)
 
 
 def now_time(time_zone: int):
