@@ -5,7 +5,6 @@ import utils.functions as func
 import utils.game_db as game_db
 import utils.guild_db as guild_db
 from collections import Counter
-from functools import partial
 import asyncio
 import datetime as t
 import json
@@ -20,7 +19,9 @@ GUILD_ID = settings['id']['guild']
 PANEL_CHANNEL_ID = settings['id']['channel']['bot']['panel']
 
 # 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
-ARCHIVE_EVENT = re.compile(r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE)|GUILD_(MEMBER|ROLE)_[A-Z]+)"')
+ARCHIVE_EVENT = re.compile(
+    r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE)|GUILD_(MEMBER|ROLE|BAN)_[A-Z]+|GUILD_(EMOJIS|STICKERS)_UPDATE|GUILD_AUDIT_LOG_ENTRY_CREATE)"'
+)
 
 # 有訊息的頻道類型：文字、語音、公告、舞台
 MESSAGE_CHANNEL_TYPES = {0, 2, 5, 13}
@@ -33,7 +34,7 @@ ATTACHMENT_DIR = "data/attachments"
 ATTACHMENT_LIMIT = 9 * 1024 ** 3
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
-# 即時歸檔連續出錯時，送到後台頻道的間隔(秒)。後台頻道的錯誤訊息本身也會被歸檔，不限制的話會一直循環
+# 即時歸檔連續出錯時(例如磁碟滿了)，送到後台頻道的間隔(秒)，不限制的話每則新訊息都會送一次
 ERROR_REPORT_INTERVAL = 600
 
 
@@ -99,18 +100,23 @@ class ArchiveCog(MyCog):
 
     @commands.Cog.listener()
     async def on_socket_raw_receive(self, msg: str):
-        """收到 Discord 的原始資料時，把訊息、頻道、成員、身份組的變動存起來(MyBot 要開啟 enable_debug_events 才會觸發)"""
+        """收到 Discord 的原始資料時，把訊息和伺服器資料的變動存起來(MyBot 要開啟 enable_debug_events 才會觸發)"""
         if not ARCHIVE_EVENT.search(msg):
             return
 
         try:
             payload = json.loads(msg)
             data = payload['d']
-            # 只歸檔這個伺服器的資料(私訊不歸檔)
-            if int(data.get('guild_id') or 0) == GUILD_ID:
+            # 只歸檔這個伺服器的資料(私訊不歸檔)，後台頻道的訊息不歸檔
+            if int(data.get('guild_id') or 0) == GUILD_ID and not (payload['t'].startswith("MESSAGE_") and self.is_panel(int(data['channel_id']))):
                 self.save_event(payload['t'], data)
         except Exception as e:
             await self.report_live_error(e)
+
+    def is_panel(self, channel_id: int):
+        """是不是後台頻道，或後台頻道裡的討論串"""
+        thread = self.guild and self.guild.get_thread(channel_id)
+        return PANEL_CHANNEL_ID in (channel_id, thread and thread.parent_id)
 
     def save_event(self, event: str, data: dict):
         match event:
@@ -159,6 +165,21 @@ class ArchiveCog(MyCog):
             case "GUILD_ROLE_DELETE":
                 guild_db.mark_role_deleted(int(data['role_id']))
 
+            case "GUILD_EMOJIS_UPDATE":
+                guild_db.save_all_emojis(data['emojis'])
+
+            case "GUILD_STICKERS_UPDATE":
+                guild_db.save_all_stickers(data['stickers'])
+
+            case "GUILD_BAN_ADD":
+                guild_db.save_ban(data)
+
+            case "GUILD_BAN_REMOVE":
+                guild_db.mark_unbanned(data)
+
+            case "GUILD_AUDIT_LOG_ENTRY_CREATE":
+                guild_db.save_audit_log(data)
+
     async def download_attachments(self):
         """依序下載新訊息的附件"""
         while True:
@@ -204,46 +225,45 @@ class ArchiveCog(MyCog):
     # 掃描過去的訊息
     # -----------------------------------------------------------------------
 
-    async def save_guild_data(self):
-        """儲存成員、身份組、表符、貼圖、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
+    async def save_guild_info(self):
+        """儲存伺服器目前的成員、身份組、表符、貼圖、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
         http = self.bot.http
 
-        async def get_members():
-            members, after = {}, 0
+        async def save_members():
+            members, after = [], 0
             while page := await http.get_members(GUILD_ID, 1000, after):
-                members.update({int(member['user']['id']): member for member in page})
+                members += page
                 after = max(int(member['user']['id']) for member in page)
-            return members
+            guild_db.save_all_members(members)
 
-        async def get_bans():
-            bans, after = {}, 0
+        async def save_roles():
+            guild_db.save_all_roles(await http.get_roles(GUILD_ID))
+
+        async def save_emojis():
+            guild_db.save_all_emojis(await http.get_all_custom_emojis(GUILD_ID))
+
+        async def save_stickers():
+            guild_db.save_all_stickers(await http.get_all_guild_stickers(GUILD_ID))
+
+        async def save_bans():
+            bans, after = [], 0
             while page := await http.get_bans(GUILD_ID, 1000, after=after):
-                bans.update({int(ban['user']['id']): ban for ban in page})
+                bans += page
                 after = max(int(ban['user']['id']) for ban in page)
-            return bans
+            guild_db.save_all_bans(bans)
 
-        async def get_audit_logs():
-            entries, before = {}, None
+        async def save_audit_logs():
+            # 筆數可能很多，抓一頁存一頁，不全部放在記憶體
+            before = None
             while page := (await http.get_audit_logs(GUILD_ID, 100, before=before))['audit_log_entries']:
-                entries.update({int(entry['id']): entry for entry in page})
+                guild_db.save_audit_logs(page)
                 before = min(int(entry['id']) for entry in page)
-            return entries
 
-        async def get_items(request):
-            return {int(item['id']): item for item in await request(GUILD_ID)}
-
-        # 成員和身份組有自己的資料表，其他的只存整包原始資料
         missing = []
-        for name, get_data, save in (
-            ("成員", get_members, guild_db.save_all_members),
-            ("身份組", lambda: get_items(http.get_roles), guild_db.save_all_roles),
-            ("表符", lambda: get_items(http.get_all_custom_emojis), partial(guild_db.save_guild_data, "emoji")),
-            ("貼圖", lambda: get_items(http.get_all_guild_stickers), partial(guild_db.save_guild_data, "sticker")),
-            ("封鎖名單", get_bans, partial(guild_db.save_guild_data, "ban")),
-            ("審核日誌", get_audit_logs, partial(guild_db.save_guild_data, "audit_log")),
-        ):
+        for name, save in (("成員", save_members), ("身份組", save_roles), ("表符", save_emojis),
+                           ("貼圖", save_stickers), ("封鎖名單", save_bans), ("審核日誌", save_audit_logs)):
             try:
-                save(await get_data())
+                await save()
             except discord.Forbidden:
                 missing.append(name)
         return missing
@@ -338,7 +358,7 @@ class ArchiveCog(MyCog):
         try:
             start_time = time.monotonic()
             self.finished_count, self.scan_errors, self.thread_errors = 0, [], []
-            missing = await self.save_guild_data()
+            missing = await self.save_guild_info()
             targets = await self.get_scan_targets()
             progress = guild_db.get_scan_progress()
             func.time_print(f"訊息歸檔: 開始掃描，共 {len(targets)} 個頻道和討論串")

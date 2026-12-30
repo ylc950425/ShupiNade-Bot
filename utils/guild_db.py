@@ -1,8 +1,8 @@
 """data/guild.db 的存取模組：伺服器的資料，包含訊息歸檔、頻道、成員、身份組等
 
 和遊戲紀錄的 game.db 分開，因為這個檔案會大很多。
-存進來的都是 Discord 給的原始資料(dict)：常用的資訊拆成欄位，整包原始資料壓縮後放在 message_raw，
-之後需要其他資訊時可以從裡面取出來，不用重新跟 Discord 抓。
+存進來的都是 Discord 給的原始資料(dict)：常用的資訊拆成欄位，整包原始資料壓縮後放在 raw 欄位
+(訊息的 raw 另外放在 message_raw)，之後需要其他資訊時可以從裡面取出來，不用重新跟 Discord 抓。
 
 寫 SQL 時，值一律用 ? 佔位符帶入，不要用 f-string 把變數拼進 SQL。
 """
@@ -24,6 +24,9 @@ DISCORD_EPOCH = 1420070400000
 
 # 回覆訊息的類型編號
 REPLY_TYPE = 19
+
+# 審核日誌裡「封鎖成員」的動作編號
+BAN_ACTION = 22
 
 
 def init_db() -> bool:
@@ -84,7 +87,7 @@ def init_db() -> bool:
                 """
             )
             # 成員：現在在伺服器的人，加上已經離開但發言過的人、webhook，每人一筆
-            # in_guild 是現在還在不在伺服器；不知道的時間、沒有發言過都是 NULL
+            # in_guild 是現在還在不在伺服器；不知道的時間、沒有發言過、沒有成員資料的人的 raw 都是 NULL
             conn.execute(
                 """
                 CREATE TABLE member (
@@ -96,7 +99,8 @@ def init_db() -> bool:
                     in_guild     INTEGER NOT NULL,
                     joined_at    INTEGER,
                     left_at      INTEGER,
-                    last_sent_at INTEGER
+                    last_sent_at INTEGER,
+                    raw          BLOB
                 )
                 """
             )
@@ -108,7 +112,8 @@ def init_db() -> bool:
                     name       TEXT    NOT NULL,
                     color      INTEGER NOT NULL,
                     position   INTEGER NOT NULL,
-                    deleted_at INTEGER
+                    deleted_at INTEGER,
+                    raw        BLOB    NOT NULL
                 )
                 """
             )
@@ -130,19 +135,59 @@ def init_db() -> bool:
                     name               TEXT    NOT NULL,
                     type               INTEGER NOT NULL,
                     parent_id          INTEGER,
-                    scanned_message_id INTEGER NOT NULL
+                    scanned_message_id INTEGER NOT NULL,
+                    raw                BLOB    NOT NULL
                 )
                 """
             )
-            # 訊息以外的伺服器資料，kind 是種類(member、role、emoji...)，data 是整包原始資料(JSON)
+            # 自訂表符、貼圖：user_id 是誰上傳的，沒有權限看是 NULL；被刪除的只會填上 deleted_at
             conn.execute(
                 """
-                CREATE TABLE guild_data (
-                    kind     TEXT    NOT NULL,
-                    item_id  INTEGER NOT NULL,
-                    saved_at INTEGER NOT NULL,
-                    data     TEXT    NOT NULL,
-                    PRIMARY KEY (kind, item_id)
+                CREATE TABLE emoji (
+                    emoji_id   INTEGER PRIMARY KEY,
+                    name       TEXT    NOT NULL,
+                    animated   INTEGER NOT NULL,
+                    user_id    INTEGER,
+                    deleted_at INTEGER,
+                    raw        BLOB    NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE sticker (
+                    sticker_id INTEGER PRIMARY KEY,
+                    name       TEXT    NOT NULL,
+                    user_id    INTEGER,
+                    deleted_at INTEGER,
+                    raw        BLOB    NOT NULL
+                )
+                """
+            )
+            # 封鎖：被封鎖過的人每人一筆，現在還在封鎖中的 unbanned_at 是 NULL
+            # Discord 的封鎖名單沒有附時間，掃描前就被封鎖的人 banned_at 是 NULL
+            conn.execute(
+                """
+                CREATE TABLE ban (
+                    user_id     INTEGER PRIMARY KEY,
+                    reason      TEXT,
+                    banned_at   INTEGER,
+                    unbanned_at INTEGER,
+                    raw         BLOB    NOT NULL
+                )
+                """
+            )
+            # 審核日誌：user_id 是誰做的，target_id 是對誰(或哪個頻道、身份組等)做的，action_type 是 Discord 的動作編號
+            conn.execute(
+                """
+                CREATE TABLE audit_log (
+                    entry_id    INTEGER PRIMARY KEY,
+                    user_id     INTEGER,
+                    target_id   INTEGER,
+                    action_type INTEGER NOT NULL,
+                    created_at  INTEGER NOT NULL,
+                    reason      TEXT,
+                    raw         BLOB    NOT NULL
                 )
                 """
             )
@@ -332,10 +377,11 @@ def _insert_member(conn, member: dict):
     user = member["user"]
     user_id = int(user["id"])
     conn.execute(
-        "INSERT INTO member (user_id, name, display_name, nick, is_bot, in_guild, joined_at) VALUES (?, ?, ?, ?, ?, 1, ?) "
+        "INSERT INTO member (user_id, name, display_name, nick, is_bot, in_guild, joined_at, raw) VALUES (?, ?, ?, ?, ?, 1, ?, ?) "
         "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, nick = excluded.nick, "
-        "in_guild = 1, joined_at = excluded.joined_at, left_at = NULL",
-        (user_id, user["username"], user.get("global_name"), member.get("nick"), bool(user.get("bot")), _get_timestamp(member.get("joined_at")))
+        "in_guild = 1, joined_at = excluded.joined_at, left_at = NULL, raw = excluded.raw",
+        (user_id, user["username"], user.get("global_name"), member.get("nick"), bool(user.get("bot")),
+         _get_timestamp(member.get("joined_at")), _pack(member))
     )
     conn.execute("DELETE FROM member_role WHERE user_id = ?", (user_id,))
     conn.executemany("INSERT INTO member_role (user_id, role_id) VALUES (?, ?)", [(user_id, int(role_id)) for role_id in member["roles"]])
@@ -343,23 +389,20 @@ def _insert_member(conn, member: dict):
 
 def save_member(member: dict):
     """儲存一位剛加入或資料有變動的成員"""
-    user_id = int(member["user"]["id"])
     with get_connection(DB_PATH) as conn:
         # 變動的通知裡沒有的項目代表沒有變，沿用之前存的
-        old = conn.execute("SELECT data FROM guild_data WHERE kind = 'member' AND item_id = ?", (user_id,)).fetchone()
-        if old:
-            member = {**json.loads(old["data"]), **member}
-        _insert_guild_data(conn, "member", {user_id: member})
+        old = conn.execute("SELECT raw FROM member WHERE user_id = ?", (int(member["user"]["id"]),)).fetchone()
+        if old and old["raw"]:
+            member = {**_unpack(old["raw"]), **member}
         _insert_member(conn, member)
 
 
-def save_all_members(members: dict[int, dict]):
-    """儲存伺服器目前的全部成員，不在裡面的人都記成已經離開。members: {使用者ID: 原始資料}"""
+def save_all_members(members: list[dict]):
+    """儲存伺服器目前的全部成員，不在裡面的人都記成已經離開"""
     with get_connection(DB_PATH) as conn:
-        _insert_guild_data(conn, "member", members)
         # 離開的時間不知道，left_at 不填
         conn.execute("UPDATE member SET in_guild = 0")
-        for member in members.values():
+        for member in members:
             _insert_member(conn, member)
 
 
@@ -375,66 +418,161 @@ def mark_member_left(user: dict):
 
 def _insert_role(conn, role: dict):
     conn.execute(
-        "INSERT INTO role (role_id, name, color, position) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT (role_id) DO UPDATE SET name = excluded.name, color = excluded.color, position = excluded.position, deleted_at = NULL",
-        (int(role["id"]), role["name"], role["color"], role["position"])
+        "INSERT INTO role (role_id, name, color, position, raw) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT (role_id) DO UPDATE SET name = excluded.name, color = excluded.color, position = excluded.position, "
+        "deleted_at = NULL, raw = excluded.raw",
+        (int(role["id"]), role["name"], role["color"], role["position"], _pack(role))
     )
 
 
-def _mark_roles_deleted(conn, role_ids: list[int]):
-    conn.executemany(
-        "UPDATE role SET deleted_at = ? WHERE role_id = ? AND deleted_at IS NULL", [(int(time.time()), role_id) for role_id in role_ids]
-    )
-    conn.executemany("DELETE FROM member_role WHERE role_id = ?", [(role_id,) for role_id in role_ids])
+def _mark_role_deleted(conn, role_id: int):
+    conn.execute("UPDATE role SET deleted_at = ? WHERE role_id = ? AND deleted_at IS NULL", (int(time.time()), role_id))
+    conn.execute("DELETE FROM member_role WHERE role_id = ?", (role_id,))
 
 
 def save_role(role: dict):
     """儲存一個剛建立或有變動的身份組"""
     with get_connection(DB_PATH) as conn:
-        _insert_guild_data(conn, "role", {int(role["id"]): role})
         _insert_role(conn, role)
 
 
-def save_all_roles(roles: dict[int, dict]):
-    """儲存伺服器目前的全部身份組，不在裡面的都記成已經刪除(刪除時間是這次發現的時間)。roles: {身份組ID: 原始資料}"""
+def save_all_roles(roles: list[dict]):
+    """儲存伺服器目前的全部身份組，不在裡面的都記成已經刪除(刪除時間是這次發現的時間)"""
+    role_ids = {int(role["id"]) for role in roles}
     with get_connection(DB_PATH) as conn:
-        _insert_guild_data(conn, "role", roles)
-        for role in roles.values():
+        for role in roles:
             _insert_role(conn, role)
-        _mark_roles_deleted(conn, [row["role_id"] for row in conn.execute("SELECT role_id FROM role").fetchall() if row["role_id"] not in roles])
+        for row in conn.execute("SELECT role_id FROM role WHERE deleted_at IS NULL").fetchall():
+            if row["role_id"] not in role_ids:
+                _mark_role_deleted(conn, row["role_id"])
 
 
 def mark_role_deleted(role_id: int):
     """身份組被刪除：記下刪除的時間，並拿掉大家的這個身份組"""
     with get_connection(DB_PATH) as conn:
-        _mark_roles_deleted(conn, [role_id])
+        _mark_role_deleted(conn, role_id)
 
 
 # ---------------------------------------------------------------------------
-# 頻道、訊息以外的伺服器資料
+# 表符、貼圖
 # ---------------------------------------------------------------------------
 
-def _insert_guild_data(conn, kind: str, items: dict[int, dict]):
-    conn.executemany(
-        "INSERT OR REPLACE INTO guild_data (kind, item_id, saved_at, data) VALUES (?, ?, ?, ?)",
-        [(kind, item_id, int(time.time()), _to_json(data)) for item_id, data in items.items()]
-    )
+def _get_uploader_id(item: dict) -> int | None:
+    """表符或貼圖是誰上傳的，資料裡沒有附就是 None"""
+    return int(item["user"]["id"]) if item.get("user") else None
 
 
-def save_guild_data(kind: str, items: dict[int, dict]):
-    """儲存訊息以外的伺服器資料，items: {ID: 原始資料}。已經有的會更新，這次沒出現的會留著"""
+def save_all_emojis(emojis: list[dict]):
+    """儲存伺服器目前的全部表符，不在裡面的都記成已經刪除(刪除時間是這次發現的時間)"""
+    emoji_ids = {int(emoji["id"]) for emoji in emojis}
     with get_connection(DB_PATH) as conn:
-        _insert_guild_data(conn, kind, items)
+        # 變動的通知不一定會附上傳的人，沒有附就沿用之前存的
+        conn.executemany(
+            "INSERT INTO emoji (emoji_id, name, animated, user_id, raw) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (emoji_id) DO UPDATE SET name = excluded.name, animated = excluded.animated, "
+            "user_id = COALESCE(excluded.user_id, user_id), deleted_at = NULL, raw = excluded.raw",
+            [(int(emoji["id"]), emoji["name"], bool(emoji.get("animated")), _get_uploader_id(emoji), _pack(emoji)) for emoji in emojis]
+        )
+        rows = conn.execute("SELECT emoji_id FROM emoji WHERE deleted_at IS NULL").fetchall()
+        conn.executemany(
+            "UPDATE emoji SET deleted_at = ? WHERE emoji_id = ?",
+            [(int(time.time()), row["emoji_id"]) for row in rows if row["emoji_id"] not in emoji_ids]
+        )
 
+
+def save_all_stickers(stickers: list[dict]):
+    """儲存伺服器目前的全部貼圖，不在裡面的都記成已經刪除(刪除時間是這次發現的時間)"""
+    sticker_ids = {int(sticker["id"]) for sticker in stickers}
+    with get_connection(DB_PATH) as conn:
+        conn.executemany(
+            "INSERT INTO sticker (sticker_id, name, user_id, raw) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (sticker_id) DO UPDATE SET name = excluded.name, "
+            "user_id = COALESCE(excluded.user_id, user_id), deleted_at = NULL, raw = excluded.raw",
+            [(int(sticker["id"]), sticker["name"], _get_uploader_id(sticker), _pack(sticker)) for sticker in stickers]
+        )
+        rows = conn.execute("SELECT sticker_id FROM sticker WHERE deleted_at IS NULL").fetchall()
+        conn.executemany(
+            "UPDATE sticker SET deleted_at = ? WHERE sticker_id = ?",
+            [(int(time.time()), row["sticker_id"]) for row in rows if row["sticker_id"] not in sticker_ids]
+        )
+
+
+# ---------------------------------------------------------------------------
+# 封鎖、審核日誌
+# ---------------------------------------------------------------------------
+
+def save_ban(ban: dict):
+    """儲存一個剛被封鎖的人"""
+    user_id = int(ban["user"]["id"])
+    with get_connection(DB_PATH) as conn:
+        # 封鎖的通知沒有附原因，原因在審核日誌裡；審核日誌比較晚到的話，由 save_audit_logs() 補上
+        entry = conn.execute(
+            "SELECT reason FROM audit_log WHERE action_type = ? AND target_id = ? ORDER BY entry_id DESC LIMIT 1", (BAN_ACTION, user_id)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO ban (user_id, reason, banned_at, raw) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET reason = excluded.reason, banned_at = excluded.banned_at, unbanned_at = NULL, raw = excluded.raw",
+            (user_id, entry["reason"] if entry else None, int(time.time()), _pack(ban))
+        )
+
+
+def save_all_bans(bans: list[dict]):
+    """儲存目前的全部封鎖名單，不在裡面的都記成已經解除(解除時間是這次發現的時間)"""
+    user_ids = {int(ban["user"]["id"]) for ban in bans}
+    with get_connection(DB_PATH) as conn:
+        # 之前已經解除、現在又在名單裡的人，是在 bot 離線時重新被封鎖的，封鎖時間不知道
+        conn.executemany(
+            "INSERT INTO ban (user_id, reason, raw) VALUES (?, ?, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET reason = excluded.reason, raw = excluded.raw, "
+            "banned_at = CASE WHEN unbanned_at IS NULL THEN banned_at END, unbanned_at = NULL",
+            [(int(ban["user"]["id"]), ban["reason"], _pack(ban)) for ban in bans]
+        )
+        rows = conn.execute("SELECT user_id FROM ban WHERE unbanned_at IS NULL").fetchall()
+        conn.executemany(
+            "UPDATE ban SET unbanned_at = ? WHERE user_id = ?",
+            [(int(time.time()), row["user_id"]) for row in rows if row["user_id"] not in user_ids]
+        )
+
+
+def mark_unbanned(ban: dict):
+    """解除封鎖：記下解除的時間，沒有存過這個人的封鎖就新增一筆"""
+    with get_connection(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO ban (user_id, unbanned_at, raw) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET unbanned_at = excluded.unbanned_at",
+            (int(ban["user"]["id"]), int(time.time()), _pack(ban))
+        )
+
+
+def save_audit_logs(entries: list[dict]):
+    """儲存審核日誌，已經存過的只更新原始資料(例如連續刪除訊息時，Discord 會把次數累加在同一筆)"""
+    with get_connection(DB_PATH) as conn:
+        conn.executemany(
+            "INSERT INTO audit_log (entry_id, user_id, target_id, action_type, created_at, reason, raw) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (entry_id) DO UPDATE SET raw = excluded.raw",
+            [(int(entry["id"]), int(entry["user_id"]) if entry.get("user_id") else None, int(entry["target_id"]) if entry.get("target_id") else None,
+              entry["action_type"], get_id_time(entry["id"]), entry.get("reason"), _pack(entry)) for entry in entries]
+        )
+
+
+def save_audit_log(entry: dict):
+    """儲存一筆剛新增的審核日誌，是封鎖的話順便補上封鎖的原因"""
+    save_audit_logs([entry])
+    if entry["action_type"] == BAN_ACTION:
+        with get_connection(DB_PATH) as conn:
+            conn.execute("UPDATE ban SET reason = ? WHERE user_id = ?", (entry.get("reason"), int(entry["target_id"])))
+
+
+# ---------------------------------------------------------------------------
+# 頻道、掃描進度
+# ---------------------------------------------------------------------------
 
 def save_channels(channels: list[dict]):
     """儲存頻道和討論串，已經有的只更新名稱等資料，不會動到掃描進度"""
     with get_connection(DB_PATH) as conn:
-        _insert_guild_data(conn, "channel", {int(channel["id"]): channel for channel in channels})
         conn.executemany(
-            "INSERT INTO channel (channel_id, name, type, parent_id, scanned_message_id) VALUES (?, ?, ?, ?, 0) "
-            "ON CONFLICT (channel_id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id",
-            [(int(c["id"]), c["name"], c["type"], int(c["parent_id"]) if c.get("parent_id") else None) for c in channels]
+            "INSERT INTO channel (channel_id, name, type, parent_id, scanned_message_id, raw) VALUES (?, ?, ?, ?, 0, ?) "
+            "ON CONFLICT (channel_id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id, raw = excluded.raw",
+            [(int(c["id"]), c["name"], c["type"], int(c["parent_id"]) if c.get("parent_id") else None, _pack(c)) for c in channels]
         )
 
 
