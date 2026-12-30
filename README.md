@@ -114,7 +114,7 @@
 │   ├── functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
 │   ├── commands_group.py     # 斜線指令群組與權限檢查
 │   ├── database.py           # SQLite 資料庫存取（遊戲紀錄、求籤紀錄）
-│   └── archive.py            # SQLite 資料庫存取（訊息歸檔）
+│   └── archive_db.py         # SQLite 資料庫存取（訊息歸檔）
 ├── cogs/
 │   ├── archive.py            # 訊息歸檔、掃描過去的訊息
 │   ├── game.py               # 小遊戲
@@ -367,7 +367,7 @@ SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案�
 
 ### `data/archive.db`
 
-SQLite 資料庫，由 `utils/archive.py` 存取，存放訊息歸檔。時間都是 Unix 時間（單位秒）。
+SQLite 資料庫，由 `utils/archive_db.py` 存取，存放訊息歸檔。時間都是 Unix 時間（單位秒）。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|

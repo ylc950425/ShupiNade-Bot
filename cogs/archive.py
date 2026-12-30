@@ -3,7 +3,7 @@ from discord.ext import commands
 from utils.classes import MyBot, MyCog, print_error
 import utils.functions as func
 import utils.database as db
-import utils.archive as archive_db
+import utils.archive_db as archive_db
 from collections import Counter
 import asyncio
 import datetime as t
