@@ -25,12 +25,15 @@ HASH_CHUNK_SIZE = 1024 * 1024
 
 class MessageLog:
     def __init__(self, message: discord.Message):
-        self.content = message.content
+        # 轉發的訊息本身是空的，轉發的文字、附件、貼圖都在 message_snapshots 裡，要一起比對才不會把不同的轉發當成重複
+        parts = (message, *message.message_snapshots)
+        self.contents = [part.content for part in parts]
+        self.sticker_ids = [sticker.id for part in parts for sticker in part.stickers]
         self.author_id = message.author.id
         self.channel_id = message.channel.id
         self.message_id = message.id
-        self.attachments_size = [attachment.size for attachment in message.attachments]
-        self.attachments_url = [attachment.url for attachment in message.attachments]
+        self.attachments_size = [attachment.size for part in parts for attachment in part.attachments]
+        self.attachments_url = [attachment.url for part in parts for attachment in part.attachments]
         # 附件的 hash 等到需要比對時才計算，每則訊息只會計算一次
         self.attachments_hash_task: asyncio.Task | None = None
         # 是否已經有洗頻檢查正在刪除這則訊息，避免同時進行的檢查重複刪除
@@ -154,7 +157,11 @@ class MessageLogList:
                 if past_log.author_id == new_log.author_id:
                     author_repeat_count += 1
 
-                    if (past_log.content == new_log.content) and await self.is_same_attachments(past_log, new_log):
+                    if (
+                        past_log.contents == new_log.contents
+                        and past_log.sticker_ids == new_log.sticker_ids
+                        and await self.is_same_attachments(past_log, new_log)
+                    ):
                         message_repeat_count += 1
 
                 if message_repeat_count >= 3:
