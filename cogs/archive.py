@@ -5,6 +5,7 @@ import utils.functions as func
 import utils.game_db as game_db
 import utils.guild_db as guild_db
 from collections import Counter, deque
+import aiohttp
 import asyncio
 import contextlib
 import datetime as t
@@ -35,6 +36,11 @@ ATTACHMENT_DIR = "data/attachments"
 ATTACHMENT_LIMIT = 9 * 1024 ** 3
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
+# 連線失敗或 Discord 暫時出錯時，每次重試前等幾秒，全部用完還是失敗才算失敗
+RETRY_DELAYS = (5, 15, 30, 60, 120)
+# bot 重啟時，這段時間內還沒下載到的附件會重新下載(附件的網址大約一天後失效)
+PENDING_ATTACHMENT_AGE = t.timedelta(days=1)
+
 # 即時歸檔連續出錯時(例如磁碟滿了)，送到後台頻道的間隔(秒)，不限制的話每則新訊息都會送一次
 ERROR_REPORT_INTERVAL = 600
 
@@ -51,15 +57,23 @@ def get_folder_size(path: str):
     return sum(os.path.getsize(os.path.join(root, name)) for root, _, names in os.walk(path) for name in names)
 
 
+def get_error_reason(error: Exception):
+    """顯示在通知裡的失敗原因"""
+    return "沒有權限讀取" if isinstance(error, discord.Forbidden) else type(error).__name__
+
+
 class ArchiveCog(MyCog):
     def __init__(self, bot):
         super().__init__(bot)
         self.scan_task: asyncio.Task | None = None
+        # 掃描途中重新連線過，掃完後要再掃一次
+        self.rescan_needed = False
         self.download_task: asyncio.Task | None = None
         # 等待下載的附件(原始資料)
         self.download_queue: asyncio.Queue[dict] = asyncio.Queue()
-        # 這次掃描的結果：掃完幾個頻道和討論串、沒掃到的(名稱, 原因)、封存的討論串抓不到的頻道名稱
+        # 這次掃描的結果：掃完幾個頻道和討論串、抓不到的伺服器資料(名稱, 原因)、沒掃到的頻道(名稱, 原因)、封存的討論串抓不到的頻道名稱
         self.finished_count = 0
+        self.info_errors: list[tuple[str, str]] = []
         self.scan_errors: list[tuple[str, str]] = []
         self.thread_errors: list[str] = []
         # 掃描時還沒處理的即時通知：(事件, 資料)，不用排隊時是 None
@@ -80,12 +94,29 @@ class ArchiveCog(MyCog):
         if guild_db.init_db():
             func.time_print(f"訊息歸檔: 原本沒有資料庫，已建立新的 {guild_db.DB_PATH}")
         self.attachment_total = get_folder_size(ATTACHMENT_DIR)
+        # 上次停止時還沒下載完、或下載失敗的附件
+        after = discord.utils.time_snowflake(discord.utils.utcnow() - PENDING_ATTACHMENT_AGE)
+        for message in guild_db.get_unsaved_attachment_messages(after):
+            self.queue_attachments(message)
         self.download_task = asyncio.create_task(self.download_attachments())
 
     async def cog_unload(self):
         for task in (self.scan_task, self.download_task):
             if task:
                 task.cancel()
+
+    async def retry(self, request, *args):
+        """執行需要連線的 async 函式，連線失敗或 Discord 暫時出錯時等一下再試"""
+        for delay in RETRY_DELAYS:
+            try:
+                return await request(*args)
+            except (aiohttp.ClientError, ConnectionError, asyncio.TimeoutError, discord.DiscordServerError) as e:
+                # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用
+                if isinstance(e, aiohttp.ClientResponseError) and e.status < 500:
+                    raise
+                func.time_print(f"訊息歸檔: 連線失敗（{type(e).__name__}），{delay} 秒後再試")
+            await asyncio.sleep(delay)
+        return await request(*args)
 
 
     # -----------------------------------------------------------------------
@@ -145,10 +176,7 @@ class ArchiveCog(MyCog):
         match event:
             case "MESSAGE_CREATE":
                 guild_db.save_message(data)
-                # bot 發的附件不下載：訊息刪除紀錄會重新上傳成員的附件，下載會重複
-                if not data['author'].get('bot'):
-                    for attachment in guild_db.get_attachments(data):
-                        self.download_queue.put_nowait(attachment)
+                self.queue_attachments(data)
 
             case "MESSAGE_UPDATE":
                 # 資料不完整的更新事件無法比對，略過
@@ -212,12 +240,19 @@ class ArchiveCog(MyCog):
             case "GUILD_AUDIT_LOG_ENTRY_CREATE":
                 guild_db.save_audit_log(data)
 
+    def queue_attachments(self, message: dict):
+        """把訊息的附件排進下載的佇列"""
+        # bot 發的附件不下載：訊息刪除紀錄會重新上傳成員的附件，下載會重複
+        if not message['author'].get('bot'):
+            for attachment in guild_db.get_attachments(message):
+                self.download_queue.put_nowait(attachment)
+
     async def download_attachments(self):
         """依序下載新訊息的附件"""
         while True:
             attachment = await self.download_queue.get()
             try:
-                await self.download_attachment(attachment)
+                await self.retry(self.download_attachment, attachment)
             except Exception as e:
                 await self.report_live_error(e)
 
@@ -264,7 +299,7 @@ class ArchiveCog(MyCog):
     # -----------------------------------------------------------------------
 
     async def save_guild_info(self):
-        """儲存伺服器目前的成員、身份組、表符、貼圖、邀請連結、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
+        """儲存伺服器目前的成員、身份組、表符、貼圖、邀請連結、封鎖名單、審核日誌；抓不到的項目記在 info_errors"""
         http = self.bot.http
 
         async def save_members():
@@ -307,18 +342,20 @@ class ArchiveCog(MyCog):
                 guild_db.save_audit_logs(page)
                 before = min(int(entry['id']) for entry in page)
 
-        missing = []
         for name, save in (("成員", save_members), ("身份組", save_roles), ("表符", save_emojis),
                            ("貼圖", save_stickers), ("邀請連結", save_invites), ("封鎖名單", save_bans), ("審核日誌", save_audit_logs)):
             try:
-                await save()
-            except discord.Forbidden:
-                missing.append(name)
-        return missing
+                await self.retry(save)
+            except Exception as e:
+                # 其中一項失敗時照常掃描訊息，下次掃描時會再試
+                self.info_errors.append((name, get_error_reason(e)))
+                if not isinstance(e, discord.Forbidden):
+                    print_error("archive.ArchiveCog.save_guild_info", e)
 
-    async def get_archived_threads(self, channel_id: int, can_manage: bool):
+    async def get_archived_threads(self, channel: dict, can_manage: bool):
         """取得頻道裡封存的討論串，沒有管理討論串的權限時，私人討論串只抓得到 bot 有加入的"""
         http = self.bot.http
+        channel_id = int(channel['id'])
         threads = []
 
         async def get_all(request, get_before):
@@ -333,7 +370,7 @@ class ArchiveCog(MyCog):
         await get_all(http.get_public_archived_threads, lambda thread: thread['thread_metadata']['archive_timestamp'])
 
         # 只有文字頻道有私人討論串
-        if self.guild.get_channel(channel_id).type is discord.ChannelType.text:
+        if channel['type'] == discord.ChannelType.text.value:
             if can_manage:
                 await get_all(http.get_private_archived_threads, lambda thread: thread['thread_metadata']['archive_timestamp'])
             else:
@@ -343,16 +380,31 @@ class ArchiveCog(MyCog):
 
     async def get_scan_targets(self):
         """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道記在 scan_errors"""
-        with self.hold_events():
-            channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
-            active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
-            guild_db.save_channels(channels + active_threads)
-            # 抓到的清單沒有 bot 看不到的頻道，要加上 bot 記得的頻道(包含看不到的)，才知道哪些真的被刪除
-            channel_ids = {int(channel['id']) for channel in channels}
-            guild_db.mark_missing_channels_deleted(channel_ids | {channel.id for channel in self.guild.channels})
+        # 重新連線時，bot 記得的頻道會先被清空，等收到新的資料才繼續；之後都用同一份，途中再重新連線也不受影響
+        while not (self.guild and self.guild.channels):
+            await asyncio.sleep(1)
+        guild = self.guild
+
+        async def save_channels():
+            with self.hold_events():
+                channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
+                active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
+                guild_db.save_channels(channels + active_threads)
+                # 抓到的清單沒有 bot 看不到的頻道，要加上 bot 記得的頻道(包含看不到的)，才知道哪些真的被刪除
+                guild_db.mark_missing_channels_deleted({int(channel['id']) for channel in channels} | {channel.id for channel in guild.channels})
+                return channels, active_threads
+
+        async def save_archived_threads(channel: dict, can_manage: bool):
+            with self.hold_events():
+                threads = await self.get_archived_threads(channel, can_manage)
+                guild_db.save_channels(threads)
+                return threads
+
+        channels, active_threads = await self.retry(save_channels)
+        channel_ids = {int(channel['id']) for channel in channels}
 
         # bot 看不到的頻道名稱會被 Discord 遮掉，改用提及的寫法，看得到的人就知道是哪個頻道
-        for channel in self.guild.channels:
+        for channel in guild.channels:
             if channel.id not in channel_ids and channel.type.value in MESSAGE_CHANNEL_TYPES | THREAD_PARENT_TYPES:
                 self.scan_errors.append((channel.mention, "沒有權限讀取"))
 
@@ -366,12 +418,12 @@ class ArchiveCog(MyCog):
             if channel_id == PANEL_CHANNEL_ID:
                 continue
 
-            guild_channel = self.guild.get_channel(channel_id)
+            guild_channel = guild.get_channel(channel_id)
             # 抓到清單之後才被刪除的頻道
             if guild_channel is None:
                 continue
 
-            permissions = guild_channel.permissions_for(self.guild.me)
+            permissions = guild_channel.permissions_for(guild.me)
             # 沒有「讀取訊息歷史」的權限時，Discord 會回傳空的清單而不是錯誤，所以要先檢查
             readable = permissions.view_channel and permissions.read_message_history
             if channel['type'] in (2, 13):
@@ -386,10 +438,7 @@ class ArchiveCog(MyCog):
             if channel['type'] in THREAD_PARENT_TYPES:
                 targets += [thread for thread in active_threads if int(thread['parent_id']) == channel_id]
                 try:
-                    with self.hold_events():
-                        archived = await self.get_archived_threads(channel_id, permissions.manage_threads)
-                        guild_db.save_channels(archived)
-                    targets += archived
+                    targets += await self.retry(save_archived_threads, channel, permissions.manage_threads)
                 except Exception as e:
                     # 這個頻道的封存討論串抓不到時，其他頻道照常掃描
                     self.thread_errors.append(channel['name'])
@@ -408,13 +457,15 @@ class ArchiveCog(MyCog):
         stored_ids = deque(guild_db.get_message_ids(channel_id, scanned_message_id))
         added = scanned = 0
 
-        while newest is None or scanned_message_id < int(newest) or stored_ids:
+        async def scan_batch():
+            """抓一批訊息並存起來。回傳: 抓到的訊息，需要重抓時是 None"""
+            nonlocal scanned_message_id, added
             with self.hold_events():
                 messages = await self.bot.http.logs_from(channel_id, 100, after=scanned_message_id)
                 message_ids = {int(message['id']) for message in messages}
                 # 抓的途中有人按反應時，不確定抓到的數量有沒有算進去，重抓一次
                 if any(event.startswith("MESSAGE_REACTION_") and int(data['message_id']) in message_ids for event, data in self.held_events):
-                    continue
+                    return None
 
                 scanned_message_id = max(message_ids, default=scanned_message_id)
                 deleted_ids = []
@@ -424,7 +475,12 @@ class ArchiveCog(MyCog):
                     if message_id not in message_ids:
                         deleted_ids.append(message_id)
                 added += guild_db.save_scanned_messages(channel_id, messages, deleted_ids, scanned_message_id)
+                return messages
 
+        while newest is None or scanned_message_id < int(newest) or stored_ids:
+            messages = await self.retry(scan_batch)
+            if messages is None:
+                continue
             if not messages:
                 break
             scanned += len(messages)
@@ -434,11 +490,19 @@ class ArchiveCog(MyCog):
         return added
 
     async def scan(self):
+        """掃描伺服器的資料和訊息，掃描途中重新連線過的話，掃完後再掃一次"""
+        while True:
+            self.rescan_needed = False
+            await self.scan_once()
+            if not self.rescan_needed:
+                break
+
+    async def scan_once(self):
         """掃描伺服器所有頻道和討論串的訊息，中斷後再執行會從上次的地方接著掃"""
         try:
             start_time = time.monotonic()
-            self.finished_count, self.scan_errors, self.thread_errors = 0, [], []
-            missing = await self.save_guild_info()
+            self.finished_count, self.info_errors, self.scan_errors, self.thread_errors = 0, [], [], []
+            await self.save_guild_info()
             targets = await self.get_scan_targets()
             progress = guild_db.get_scan_progress()
             func.time_print(f"訊息歸檔: 開始掃描，共 {len(targets)} 個頻道和討論串")
@@ -453,17 +517,17 @@ class ArchiveCog(MyCog):
                         func.time_print(f"訊息歸檔: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
                 except Exception as e:
                     # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
-                    self.scan_errors.append((channel['name'], "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__))
+                    self.scan_errors.append((channel['name'], get_error_reason(e)))
                     print_error("archive.ArchiveCog.scan", e)
 
             minutes = (time.monotonic() - start_time) / 60
             text = f"訊息歸檔: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
-            if missing:
-                text += f"\n沒有權限抓取：{'、'.join(missing)}"
+            if self.info_errors:
+                text += f"\n沒抓到的伺服器資料，下次掃描會再試：{'、'.join(f'{name}（{error}）' for name, error in self.info_errors)}"
             if self.thread_errors:
                 text += f"\n封存的討論串抓取失敗，下次掃描會再試：{'、'.join(self.thread_errors[:20])}"
             func.time_print(text)
-            await self.panel_channel.send(f"{text}\n{self.get_status_text()}"[:2000])
+            await self.retry(self.panel_channel.send, f"{text}\n{self.get_status_text()}"[:2000])
 
         except Exception as e:
             await self.report_error(e)
@@ -472,7 +536,11 @@ class ArchiveCog(MyCog):
     async def on_ready(self):
         """bot 啟動或斷線後重新連線時，自動掃描一次，補上離線時漏掉的(第一次掃描要在後台頻道手動開始)"""
         try:
-            if not self.scanning and any(guild_db.get_scan_progress().values()):
+            if self.scanning:
+                # 已經掃完的頻道，可能漏掉斷線期間的訊息
+                self.rescan_needed = True
+                func.time_print("訊息歸檔: 掃描途中重新連線，掃完後會再掃一次")
+            elif any(guild_db.get_scan_progress().values()):
                 func.time_print("訊息歸檔: bot 已連線，自動掃描離線時漏掉的訊息")
                 self.scan_task = asyncio.create_task(self.scan())
         except Exception as e:

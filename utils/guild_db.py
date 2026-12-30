@@ -566,6 +566,17 @@ def change_reactions(message_id: int, user_id: int | None, emoji: dict | None, c
         )
 
 
+def get_unsaved_attachment_messages(after: int) -> list[dict]:
+    """訊息 ID 比 after 大、有附件還沒下載而且沒有被刪除的訊息(原始資料)"""
+    with get_connection(DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT raw FROM message_raw JOIN message USING (message_id) WHERE message_id IN "
+            "(SELECT message_id FROM attachment WHERE message_id > ? AND saved IS NULL) AND deleted_at IS NULL ORDER BY message_id",
+            (after,)
+        )
+        return [_unpack(row["raw"]) for row in rows]
+
+
 def get_attachment_saved(attachment_id: int) -> str | None:
     """這個附件之前下載到哪裡，還沒下載過是 None(同一個附件可能被轉發很多次，不用重複下載)"""
     with get_connection(DB_PATH) as conn:
