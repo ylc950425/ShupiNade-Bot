@@ -28,7 +28,7 @@ THREAD_PARENT_TYPES = {0, 5, 15, 16}
 # 新訊息的附件下載到這裡，依月份分資料夾
 ATTACHMENT_DIR = "data/attachments"
 # 附件最多占用的空間，超過就不再下載，避免主機的磁碟(10G)被塞滿，連其他紀錄都存不進去
-ATTACHMENT_LIMIT = 3 * 1024 ** 3
+ATTACHMENT_LIMIT = 9 * 1024 ** 3
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 # 即時歸檔連續出錯時，送到後台頻道的間隔(秒)。後台頻道的錯誤訊息本身也會被歸檔，不限制的話會一直循環
