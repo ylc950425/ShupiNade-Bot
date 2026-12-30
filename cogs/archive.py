@@ -43,6 +43,18 @@ RETRY_DELAYS = (5, 15, 30, 60, 120)
 # bot 重啟時，這段時間內還沒下載到的附件會重新下載(附件的網址大約一天後失效)
 PENDING_ATTACHMENT_AGE = t.timedelta(days=1)
 
+# su 換掉的舊籤圖(圖片網址: 籤名)，只用來補登以前的求籤，補登完就可以刪掉
+OLD_OMIKUJI_URL = "https://cdn.discordapp.com/attachments/1316588997568499793"
+OLD_OMIKUJI = {
+    f"{OLD_OMIKUJI_URL}/1316591803368996864/1_daikichi.png": "1_daikichi",
+    f"{OLD_OMIKUJI_URL}/1316591803797078077/2_kichi.png": "2_kichi",
+    f"{OLD_OMIKUJI_URL}/1316591804094877696/3_chuukichi.png": "3_chuukichi",
+    f"{OLD_OMIKUJI_URL}/1316591809635418193/4_shoukichi.png": "4_shoukichi",
+    f"{OLD_OMIKUJI_URL}/1316591810092466227/5_suekichi.png": "5_matsukichi",
+    f"{OLD_OMIKUJI_URL}/1316591810432467055/6_kyou.png": "6_kyou",
+    f"{OLD_OMIKUJI_URL}/1316591803071205476/7_daikyou.png": "7_daikyou",
+}
+
 # 即時歸檔連續出錯時(例如磁碟滿了)，送到後台頻道的間隔(秒)，不限制的話每則新訊息都會送一次
 ERROR_REPORT_INTERVAL = 600
 
@@ -608,9 +620,7 @@ class ArchiveCog(MyCog):
     async def omikuji(self, ctx: commands.Context, action: str = ""):
         """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 game.db"""
         found = await asyncio.to_thread(guild_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id)
-        # omikuji_old 是換掉的舊籤圖，只用來認出以前的求籤結果，沒有換過就不用填
-        all_omikuji = settings['image']['omikuji'] + settings['image'].get('omikuji_old', [])
-        names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in all_omikuji}
+        names = OLD_OMIKUJI | {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
         # 圖片放在 Discord 上時，網址 ? 後面是會變動的驗證碼：比對時去掉，顯示時留著才打得開
         full_urls = {omikuji['image'].split("?")[0]: omikuji['image'] for omikuji in found}
         for omikuji in found:
