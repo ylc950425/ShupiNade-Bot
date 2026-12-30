@@ -1,6 +1,6 @@
-"""SQLite 資料庫存取模組：伺服器的訊息歸檔
+"""data/guild.db 的存取模組：伺服器的資料，包含訊息歸檔、頻道、成員、身份組等
 
-和遊戲紀錄的 data.db 分開，另外放在 data/archive.db，因為這個檔案會大很多。
+和遊戲紀錄的 game.db 分開，因為這個檔案會大很多。
 存進來的都是 Discord 給的原始資料(dict)：常用的資訊拆成欄位，整包原始資料壓縮後放在 message_raw，
 之後需要其他資訊時可以從裡面取出來，不用重新跟 Discord 抓。
 
@@ -14,10 +14,10 @@ import zlib
 from utils.database import get_connection
 
 
-ARCHIVE_PATH = "data/archive.db"
+DB_PATH = "data/guild.db"
 
-# 資料表結構的版本，修改方式和 database.py 的 SCHEMA_VERSION 一樣
-ARCHIVE_VERSION = 1
+# 資料表結構的版本，修改方式和 game_db.py 的 SCHEMA_VERSION 一樣
+SCHEMA_VERSION = 1
 
 # Discord 的 ID 裡面含有建立時間，是從這個時間點(2015-01-01，毫秒)開始算的
 DISCORD_EPOCH = 1420070400000
@@ -26,12 +26,12 @@ DISCORD_EPOCH = 1420070400000
 REPLY_TYPE = 19
 
 
-def init_archive() -> bool:
+def init_db() -> bool:
     """建立資料表(載入模組時呼叫一次)，已經是最新的就不會動
 
     回傳: 這次有沒有新建資料表
     """
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
 
         if version < 1:
@@ -123,8 +123,8 @@ def init_archive() -> bool:
                 """
             )
 
-        if version < ARCHIVE_VERSION:
-            conn.execute(f"PRAGMA user_version = {ARCHIVE_VERSION}")
+        if version < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     return version < 1
 
@@ -208,7 +208,7 @@ def _insert_message(conn, message: dict) -> bool:
 
 def save_message(message: dict):
     """儲存一則剛發送的訊息"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         _insert_message(conn, message)
 
 
@@ -217,7 +217,7 @@ def save_scanned_messages(channel_id: int, messages: list[dict], last_message_id
 
     寫在同一筆交易內，中斷時不會發生「記成掃過了，訊息卻沒存到」。回傳: 新增了幾則
     """
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         added = sum(_insert_message(conn, message) for message in messages)
         conn.execute("UPDATE channel SET last_message_id = ? WHERE channel_id = ?", (last_message_id, channel_id))
     return added
@@ -227,7 +227,7 @@ def edit_message(message: dict):
     """訊息有更新：內容或附件變了就把舊的版本留在 message_edit，只是補上連結預覽等則不留"""
     message_id = int(message["id"])
 
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         old = conn.execute(
             "SELECT content, raw FROM message JOIN message_raw USING (message_id) WHERE message_id = ?", (message_id,)
         ).fetchone()
@@ -252,7 +252,7 @@ def edit_message(message: dict):
 
 def mark_deleted(message_ids: list[int]):
     """訊息被刪除：只記下刪除時間，內容不刪"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         conn.executemany(
             "UPDATE message SET deleted_at = ? WHERE message_id = ? AND deleted_at IS NULL",
             [(int(time.time()), message_id) for message_id in message_ids]
@@ -264,7 +264,7 @@ def change_reactions(message_id: int, emoji_key: str | None, change: int | None)
 
     change: 增加或減少幾個；None 是整個移除。emoji_key 是 None 時移除所有表符
     """
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         row = conn.execute("SELECT reactions FROM message WHERE message_id = ?", (message_id,)).fetchone()
         if row is None:
             return
@@ -287,7 +287,7 @@ def change_reactions(message_id: int, emoji_key: str | None, change: int | None)
 
 def set_attachment_saved(message_id: int, attachment_id: int, path: str):
     """記下附件下載後的檔案路徑"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         conn.execute(
             "UPDATE attachment SET saved = ? WHERE message_id = ? AND attachment_id = ?", (path, message_id, attachment_id)
         )
@@ -299,7 +299,7 @@ def set_attachment_saved(message_id: int, attachment_id: int, path: str):
 
 def save_guild_data(kind: str, items: dict[int, dict]):
     """儲存訊息以外的伺服器資料，items: {ID: 原始資料}。已經有的會更新，這次沒出現的會留著"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         conn.executemany(
             "INSERT OR REPLACE INTO guild_data (kind, item_id, saved_at, data) VALUES (?, ?, ?, ?)",
             [(kind, item_id, int(time.time()), _to_json(data)) for item_id, data in items.items()]
@@ -309,7 +309,7 @@ def save_guild_data(kind: str, items: dict[int, dict]):
 def save_channels(channels: list[dict]):
     """儲存頻道和討論串，已經有的只更新名稱等資料，不會動到掃描進度"""
     save_guild_data("channel", {int(channel["id"]): channel for channel in channels})
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         conn.executemany(
             "INSERT INTO channel (channel_id, name, type, parent_id, last_message_id) VALUES (?, ?, ?, ?, 0) "
             "ON CONFLICT (channel_id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id",
@@ -319,13 +319,13 @@ def save_channels(channels: list[dict]):
 
 def get_scan_progress() -> dict[int, int]:
     """每個頻道掃描到哪一則：{頻道ID: 訊息ID}"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         return {row["channel_id"]: row["last_message_id"] for row in conn.execute("SELECT channel_id, last_message_id FROM channel")}
 
 
 def set_scan_result(channel_id: int, error: str | None = None):
     """記下頻道掃描的結果：掃完了，或是失敗的原因"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         if error is None:
             conn.execute("UPDATE channel SET finished_at = ?, error = NULL WHERE channel_id = ?", (int(time.time()), channel_id))
         else:
@@ -338,7 +338,7 @@ def set_scan_result(channel_id: int, error: str | None = None):
 
 def get_status() -> dict:
     """目前存了多少資料"""
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         attachment = conn.execute(
             "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size, COUNT(saved) AS saved_count FROM attachment"
         ).fetchone()
@@ -357,7 +357,7 @@ def find_omikuji(channel_id: int, bot_id: int, title: str) -> list[dict]:
 
     回傳: [{"message_id": 求籤的訊息ID, "user_id": 求籤的人(找不到是 None), "image": 籤的圖片網址}]
     """
-    with get_connection(ARCHIVE_PATH) as conn:
+    with get_connection(DB_PATH) as conn:
         rows = conn.execute(
             "SELECT reply.reply_to, message_raw.raw, asker.user_id AS asker_id "
             "FROM message AS reply JOIN message_raw ON message_raw.message_id = reply.message_id "

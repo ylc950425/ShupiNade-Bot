@@ -3,11 +3,11 @@ from discord import ui, ButtonStyle, Interaction
 from utils.classes import MyBot, MyCog, MyView
 from utils.commands_group import GameCommandsGroup
 import utils.functions as func
-import utils.database as db
+import utils.game_db as game_db
 import random
 
 
-# 玩家的遊戲紀錄存在資料庫(utils/database.py), 骰子表符在 settings.json 的 dice_emoji
+# 玩家的遊戲紀錄存在資料庫(utils/game_db.py), 骰子表符在 settings.json 的 dice_emoji
 settings = func.read_json("settings")
 
 
@@ -131,13 +131,13 @@ class DiceChallenge(MyView):
         # 從資料庫讀取玩家最新的資料(沒有紀錄時會拿到初始值)
         # 每次按按鈕都要重新讀取，不能沿用面板自己記的數字：
         # 同一個人同時開兩個面板時，另一個面板可能已經擲過，用舊數字去存會把對方剛存的紀錄蓋掉
-        player_data = db.get_dice(self.user_id)
+        player_data = game_db.get_dice(self.user_id)
         self.total_challenge_count: int = player_data['total_challenge_count']
         self.dice_count: int = player_data['dice_count']
         self.roll_count: dict = player_data['roll_count']
 
     def save_data(self, rolled: list[int]):
-        db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count, rolled)
+        game_db.save_dice(self.user_id, self.total_challenge_count, self.dice_count, self.roll_count, rolled)
 
     def update_view(self):
         for child in self.children:
@@ -227,13 +227,13 @@ class RedOrBlue(MyView):
     def load_data(self):
         # 從資料庫讀取玩家最新的資料(沒有紀錄時會拿到初始值)
         # 每次按按鈕都要重新讀取，不能沿用面板自己記的數字，原因和 DiceChallenge.load_data 相同
-        player_data = db.get_red_or_blue(self.user_id)
+        player_data = game_db.get_red_or_blue(self.user_id)
         self.choose_count: int = player_data['choose_count']
         self.success_count: int = player_data['success_count']
         self.highest_level: int = player_data['highest_level']
 
     def save_data(self):
-        db.save_red_or_blue(self.user_id, self.choose_count, self.success_count, self.highest_level)
+        game_db.save_red_or_blue(self.user_id, self.choose_count, self.success_count, self.highest_level)
 
         # flag = False
         # for index, player in game_data['red_or_blue']['ranking']:
@@ -368,8 +368,8 @@ class GameCog(MyCog):
 
     def cog_load(self):
         # 建立資料表，舊版的資料庫會升級(已經是最新的就不會動)；這裡出錯會讓 game 載入失敗
-        if db.init_db():
-            func.time_print(f"遊戲資料: 原本沒有資料庫，已建立新的 {db.DB_PATH}")
+        if game_db.init_db():
+            func.time_print(f"遊戲資料: 原本沒有資料庫，已建立新的 {game_db.DB_PATH}")
 
 
     gameCommandsGroup = GameCommandsGroup()

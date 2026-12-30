@@ -42,7 +42,7 @@
 | 擲硬幣 | 顯示正／反面圖片，統計各面次數 |
 | 二選一遊戲 | 從紅／藍中猜對才能過關，記錄最佳關卡數 |
 
-> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `data/data.db`，每次操作後立即寫入。骰子挑戰每一次擲出的點數也會保存。
+> 骰子挑戰與二選一遊戲的玩家紀錄存在 SQLite 資料庫 `data/game.db`，每次操作後立即寫入。骰子挑戰每一次擲出的點數也會保存。
 
 ### 成員進出管理 (`join.py`)
 - 新成員加入：於歡迎頻道發送自訂歡迎訊息（含規則頻道 Mention）
@@ -83,14 +83,14 @@
   - 觸發後移除基本身份組、刪除違規時間區間內的訊息，並於違規記錄頻道發送懲處紀錄（陷阱則於陷阱頻道提示）
 - **訊息反應**（依 `message_react` 設定）：對符合 Regex 的訊息加表符、回覆或發送訊息，`{mention_self}` 代表 @Bot
 - **貼圖反應**（依 `sticker_react` 設定）：對指定貼圖 ID 加表符、回覆或發送訊息
-- **Bot 對話**（限指定頻道）：回應是／否、可以／不可以、會／不會、機率查詢、求籤、多選一等問題。求籤的結果會存進資料庫 `data/data.db`（後台頻道的求籤當成測試，不記錄），目前沒有查詢的功能
+- **Bot 對話**（限指定頻道）：回應是／否、可以／不可以、會／不會、機率查詢、求籤、多選一等問題。求籤的結果會存進資料庫 `data/game.db`（後台頻道的求籤當成測試，不記錄），目前沒有查詢的功能
 - **私訊轉發**：將用戶私訊內容（含附檔、貼圖）轉發至後台頻道，並自動回覆設定的訊息
 
 ### 訊息歸檔 (`archive.py`)
-- **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/archive.db`。編輯過的訊息會保留每個舊版本；被刪除的訊息只記下刪除時間，內容會留著。私訊不歸檔
+- **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。編輯過的訊息會保留每個舊版本；被刪除的訊息只記下刪除時間，內容會留著。私訊不歸檔
 - **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的），同時存下成員、身份組、表符、貼圖、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃；Bot 離線期間漏掉的訊息，也是再執行一次就會補上
-- **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/data.db`
+- **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`
 
 > 過去的附件只會記錄檔名、大小、格式，不會下載。抓不到的有：Bot 沒有權限看的頻道、掃描前就已經刪除的訊息。
 
@@ -113,8 +113,9 @@
 │   ├── classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
 │   ├── functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
 │   ├── commands_group.py     # 斜線指令群組與權限檢查
-│   ├── database.py           # SQLite 資料庫存取（遊戲紀錄、求籤紀錄）
-│   └── archive_db.py         # SQLite 資料庫存取（訊息歸檔）
+│   ├── database.py           # SQLite 資料庫的共用程式（開啟連線）
+│   ├── game_db.py            # 存取 data/game.db（遊戲紀錄、求籤紀錄）
+│   └── guild_db.py           # 存取 data/guild.db（伺服器的資料、訊息歸檔）
 ├── cogs/
 │   ├── archive.py            # 訊息歸檔、掃描過去的訊息
 │   ├── game.py               # 小遊戲
@@ -129,8 +130,8 @@
 └── data/                     # 每個 Bot 各自的資料（不進版控）
     ├── settings.json         # 伺服器設定（ID、功能開關、骰子表符等）
     ├── youtube_data.json     # YouTube 監控資料
-    ├── data.db               # SQLite 資料庫：遊戲紀錄、求籤紀錄（由程式自動建立）
-    ├── archive.db            # SQLite 資料庫：訊息歸檔（由程式自動建立）
+    ├── game.db               # SQLite 資料庫：遊戲紀錄、求籤紀錄（由程式自動建立）
+    ├── guild.db              # SQLite 資料庫：伺服器的資料、訊息歸檔（由程式自動建立）
     └── attachments/          # 訊息歸檔下載的附件（由程式自動建立）
 ```
 
@@ -145,13 +146,13 @@
 > │   └── data/
 > │       ├── settings.json
 > │       ├── youtube_data.json
-> │       └── data.db
+> │       └── game.db
 > └── kanade/
 >     ├── .env
 >     └── data/
 >         ├── settings.json
 >         ├── youtube_data.json
->         └── data.db
+>         └── game.db
 > ```
 
 ---
@@ -206,7 +207,7 @@ data/
 
 > 兩個 Bot 各自部署在不同主機上，每個環境只有一份 `data/`。
 
-> `data/data.db`（遊戲紀錄和求籤紀錄的資料庫）不需要事先準備：`data/` 裡沒有這個檔案時，Bot 載入 `game` 模組會自動建立一個空的，並在終端機顯示「原本沒有資料庫，已建立新的 data/data.db」。`data/archive.db`（訊息歸檔）也是一樣，由 `archive` 模組建立。更新程式時不要覆蓋或刪除這兩個檔案，否則這些紀錄會消失。
+> `data/game.db`（遊戲紀錄和求籤紀錄的資料庫）不需要事先準備：`data/` 裡沒有這個檔案時，Bot 載入 `game` 模組會自動建立一個空的，並在終端機顯示「原本沒有資料庫，已建立新的 data/game.db」。`data/guild.db`（伺服器的資料、訊息歸檔）也是一樣，由 `archive` 模組建立。更新程式時不要覆蓋或刪除這兩個檔案，否則這些紀錄會消失。
 
 ### 3. 建立 `image/` 資料夾
 
@@ -351,9 +352,9 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
 
 > YouTube Data API 金鑰改由 `.env` 的 `YOUTUBE_API_KEY` 提供，不再寫在此檔案中。
 
-### `data/data.db`
+### `data/game.db`
 
-SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案不存在時，Bot 載入 `game` 模組會自動建立。
+SQLite 資料庫，由 `utils/game_db.py` 存取，無需手動編輯。檔案不存在時，Bot 載入 `game` 模組會自動建立。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|
@@ -363,11 +364,11 @@ SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案�
 | `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
 | `omikuji_log` | 求籤紀錄，每求一次一筆，只新增不修改 | `message_id`（求籤那則訊息的 ID，同一則訊息只會有一筆）、`user_id`、`name`（籤種，`settings.json` 的 `image.omikuji` 裡的 `name`）、`drawn_at`（求籤的時間，Unix 時間，單位秒） |
 
-> 資料表結構的版本記在資料庫的 `PRAGMA user_version`，目前是版本 3（版本 2 加上 `dice_log`，版本 3 加上 `omikuji_log`）。舊版的資料庫會在 Bot 載入 `game` 模組時自動升級，原有的資料不會動。之後要修改資料表時，在 `utils/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
+> 資料表結構的版本記在資料庫的 `PRAGMA user_version`，目前是版本 3（版本 2 加上 `dice_log`，版本 3 加上 `omikuji_log`）。舊版的資料庫會在 Bot 載入 `game` 模組時自動升級，原有的資料不會動。之後要修改資料表時，在 `utils/game_db.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
-### `data/archive.db`
+### `data/guild.db`
 
-SQLite 資料庫，由 `utils/archive_db.py` 存取，存放訊息歸檔。時間都是 Unix 時間（單位秒）。
+SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，目前是訊息歸檔和掃描時抓下來的頻道、成員、身份組等。檔案不存在時，Bot 載入 `archive` 模組會自動建立。時間都是 Unix 時間（單位秒）。
 
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|
@@ -392,7 +393,7 @@ SQLite 資料庫，由 `utils/archive_db.py` 存取，存放訊息歸檔。時�
 | `!archive start` | 開始掃描過去的訊息，掃過的會接著掃 |
 | `!archive stop` | 停止掃描，進度會保留 |
 | `!archive omikuji` | 統計歸檔裡的舊求籤結果，不會寫入 |
-| `!archive omikuji save` | 將舊的求籤結果寫進 `data/data.db`，已經有的不會重複 |
+| `!archive omikuji save` | 將舊的求籤結果寫進 `data/game.db`，已經有的不會重複 |
 
 > 模組的載入／卸載／重載透過[終端機指令](#終端機指令)操作，非 Discord 前綴指令。
 

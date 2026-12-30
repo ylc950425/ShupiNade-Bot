@@ -2,7 +2,7 @@ import discord
 from discord.ext import commands
 from utils.classes import MyBot, MyCog
 import utils.functions as func
-import utils.database as db
+import utils.game_db as game_db
 import random
 import re
 import datetime as t
@@ -354,7 +354,7 @@ class MessageCog(MyCog):
                 # 求籤的結果送出後才存進資料庫，存失敗也不會影響回覆
                 # 後台頻道的求籤當成測試，不記錄
                 if omikuji and message.channel.id == settings['id']['channel']['bot']['chat']:
-                    db.save_omikuji(message.id, message.author.id, omikuji['name'], int(message.created_at.timestamp()))
+                    game_db.save_omikuji(message.id, message.author.id, omikuji['name'], int(message.created_at.timestamp()))
 
             # 私訊
             elif isinstance(message.channel, discord.DMChannel):

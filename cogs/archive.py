@@ -2,8 +2,8 @@ import discord
 from discord.ext import commands
 from utils.classes import MyBot, MyCog, print_error
 import utils.functions as func
-import utils.database as db
-import utils.archive_db as archive_db
+import utils.game_db as game_db
+import utils.guild_db as guild_db
 from collections import Counter
 import asyncio
 import datetime as t
@@ -69,8 +69,8 @@ class ArchiveCog(MyCog):
             await self.report_error(error)
 
     async def cog_load(self):
-        if archive_db.init_archive():
-            func.time_print(f"訊息歸檔: 原本沒有資料庫，已建立新的 {archive_db.ARCHIVE_PATH}")
+        if guild_db.init_db():
+            func.time_print(f"訊息歸檔: 原本沒有資料庫，已建立新的 {guild_db.DB_PATH}")
         self.attachment_total = get_folder_size(ATTACHMENT_DIR)
         self.download_task = asyncio.create_task(self.download_attachments())
 
@@ -111,7 +111,7 @@ class ArchiveCog(MyCog):
     def save_event(self, event: str, data: dict):
         match event:
             case "MESSAGE_CREATE":
-                archive_db.save_message(data)
+                guild_db.save_message(data)
                 # bot 發的附件不下載：訊息刪除紀錄會重新上傳成員的附件，下載會重複
                 if not data['author'].get('bot'):
                     for attachment in data['attachments']:
@@ -120,28 +120,28 @@ class ArchiveCog(MyCog):
             case "MESSAGE_UPDATE":
                 # 資料不完整的更新事件無法比對，略過
                 if 'author' in data and 'content' in data:
-                    archive_db.edit_message(data)
+                    guild_db.edit_message(data)
 
             case "MESSAGE_DELETE":
-                archive_db.mark_deleted([int(data['id'])])
+                guild_db.mark_deleted([int(data['id'])])
 
             case "MESSAGE_DELETE_BULK":
-                archive_db.mark_deleted([int(message_id) for message_id in data['ids']])
+                guild_db.mark_deleted([int(message_id) for message_id in data['ids']])
 
             case "MESSAGE_REACTION_ADD":
-                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), 1)
+                guild_db.change_reactions(int(data['message_id']), guild_db.get_emoji_key(data['emoji']), 1)
 
             case "MESSAGE_REACTION_REMOVE":
-                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), -1)
+                guild_db.change_reactions(int(data['message_id']), guild_db.get_emoji_key(data['emoji']), -1)
 
             case "MESSAGE_REACTION_REMOVE_EMOJI":
-                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), None)
+                guild_db.change_reactions(int(data['message_id']), guild_db.get_emoji_key(data['emoji']), None)
 
             case "MESSAGE_REACTION_REMOVE_ALL":
-                archive_db.change_reactions(int(data['message_id']), None, None)
+                guild_db.change_reactions(int(data['message_id']), None, None)
 
             case "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE":
-                archive_db.save_channels([data])
+                guild_db.save_channels([data])
 
     async def download_attachments(self):
         """依序下載新訊息的附件"""
@@ -181,7 +181,7 @@ class ArchiveCog(MyCog):
                 os.remove(tmp_path)
 
         self.attachment_total += os.path.getsize(path)
-        archive_db.set_attachment_saved(message_id, int(attachment['id']), path)
+        guild_db.set_attachment_saved(message_id, int(attachment['id']), path)
 
 
     # -----------------------------------------------------------------------
@@ -226,7 +226,7 @@ class ArchiveCog(MyCog):
             ("audit_log", "審核日誌", get_audit_logs),
         ):
             try:
-                archive_db.save_guild_data(kind, await get_data())
+                guild_db.save_guild_data(kind, await get_data())
             except discord.Forbidden:
                 missing.append(name)
         return missing
@@ -260,7 +260,7 @@ class ArchiveCog(MyCog):
         """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道會記下原因"""
         channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
         active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
-        archive_db.save_channels(channels + active_threads)
+        guild_db.save_channels(channels + active_threads)
 
         targets = []
         for channel in channels:
@@ -274,7 +274,7 @@ class ArchiveCog(MyCog):
             if channel['type'] in (2, 13):
                 readable = readable and permissions.connect
             if not readable:
-                archive_db.set_scan_result(channel_id, "沒有權限讀取")
+                guild_db.set_scan_result(channel_id, "沒有權限讀取")
                 continue
 
             if channel['type'] in MESSAGE_CHANNEL_TYPES:
@@ -284,7 +284,7 @@ class ArchiveCog(MyCog):
                 targets += [thread for thread in active_threads if int(thread['parent_id']) == channel_id]
                 try:
                     archived = await self.get_archived_threads(channel_id, permissions.manage_threads)
-                    archive_db.save_channels(archived)
+                    guild_db.save_channels(archived)
                     targets += archived
                 except Exception as e:
                     # 這個頻道的封存討論串抓不到時，其他頻道照常掃描
@@ -305,12 +305,12 @@ class ArchiveCog(MyCog):
                 break
 
             last_message_id = max(int(message['id']) for message in messages)
-            added += archive_db.save_scanned_messages(channel_id, messages, last_message_id)
+            added += guild_db.save_scanned_messages(channel_id, messages, last_message_id)
             scanned += len(messages)
             if scanned // 10000 > (scanned - len(messages)) // 10000:
                 func.time_print(f"訊息歸檔: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")
 
-        archive_db.set_scan_result(channel_id)
+        guild_db.set_scan_result(channel_id)
         return added
 
     async def scan(self):
@@ -320,7 +320,7 @@ class ArchiveCog(MyCog):
             self.thread_errors = []
             missing = await self.save_guild_data()
             targets = await self.get_scan_targets()
-            progress = archive_db.get_scan_progress()
+            progress = guild_db.get_scan_progress()
             func.time_print(f"訊息歸檔: 開始掃描，共 {len(targets)} 個頻道和討論串")
 
             total = 0
@@ -332,7 +332,7 @@ class ArchiveCog(MyCog):
                         func.time_print(f"訊息歸檔: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
                 except Exception as e:
                     # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
-                    archive_db.set_scan_result(int(channel['id']), "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__)
+                    guild_db.set_scan_result(int(channel['id']), "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__)
                     print_error("archive.ArchiveCog.scan", e)
 
             minutes = (time.monotonic() - start_time) / 60
@@ -352,9 +352,9 @@ class ArchiveCog(MyCog):
         return self.scan_task is not None and not self.scan_task.done()
 
     def get_status_text(self):
-        status = archive_db.get_status()
+        status = guild_db.get_status()
         lines = [
-            f"- 訊息：{status['message_count']:,} 則，資料庫檔案 {format_size(os.path.getsize(archive_db.ARCHIVE_PATH))}",
+            f"- 訊息：{status['message_count']:,} 則，資料庫檔案 {format_size(os.path.getsize(guild_db.DB_PATH))}",
             f"- 附件：{status['attachment_count']:,} 個，共 {format_size(status['attachment_size'])}；"
             f"已下載 {status['attachment_saved_count']:,} 個，占用 {format_size(self.attachment_total)}",
             f"- 已掃完的頻道和討論串：{status['finished_count']:,} 個",
@@ -394,14 +394,14 @@ class ArchiveCog(MyCog):
 
     @archive.command()
     async def omikuji(self, ctx: commands.Context, action: str = ""):
-        """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 data.db"""
+        """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 game.db"""
         found = await asyncio.to_thread(
-            archive_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id, "【求籤結果】"
+            guild_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id, "【求籤結果】"
         )
         names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
 
         rows = [
-            (omikuji['message_id'], omikuji['user_id'], names[omikuji['image']], archive_db.get_id_time(omikuji['message_id']))
+            (omikuji['message_id'], omikuji['user_id'], names[omikuji['image']], guild_db.get_id_time(omikuji['message_id']))
             for omikuji in found if omikuji['user_id'] and omikuji['image'] in names
         ]
         unknown_images = Counter(omikuji['image'] for omikuji in found if omikuji['image'] not in names)
@@ -414,8 +414,8 @@ class ArchiveCog(MyCog):
         lines += [f"- 不認得的籤：{count:,} 次，圖片 <{image}>" for image, count in unknown_images.most_common(5)]
 
         if action == "save":
-            added = db.save_omikuji_rows(rows)
-            lines.append(f"已寫進 {db.DB_PATH}：新增 {added:,} 次，其他 {len(rows) - added:,} 次原本就有")
+            added = game_db.save_omikuji_rows(rows)
+            lines.append(f"已寫進 {game_db.DB_PATH}：新增 {added:,} 次，其他 {len(rows) - added:,} 次原本就有")
         else:
             lines.append("還沒有寫入，確認數字沒問題後用 `!archive omikuji save` 寫入")
         await ctx.send("\n".join(lines)[:2000])
