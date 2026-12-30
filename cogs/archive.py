@@ -35,6 +35,8 @@ ATTACHMENT_DIR = "data/attachments"
 # 附件最多占用的空間，超過就不再下載，避免主機的磁碟(10G)被塞滿，連其他紀錄都存不進去
 ATTACHMENT_LIMIT = 9 * 1024 ** 3
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+# 大檔案要下載很久，不限制總時間；30 秒連不上、或 60 秒沒收到資料才算失敗
+DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=60)
 
 # 連線失敗或 Discord 暫時出錯時，每次重試前等幾秒，全部用完還是失敗才算失敗
 RETRY_DELAYS = (5, 15, 30, 60, 120)
@@ -101,22 +103,29 @@ class ArchiveCog(MyCog):
         self.download_task = asyncio.create_task(self.download_attachments())
 
     async def cog_unload(self):
-        for task in (self.scan_task, self.download_task):
-            if task:
-                task.cancel()
+        tasks = [task for task in (self.scan_task, self.download_task) if task]
+        for task in tasks:
+            task.cancel()
+        # 等掃描真的停下來、排隊的即時通知都存好，重新載入時才找得到還沒下載的附件
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def retry(self, request, *args):
         """執行需要連線的 async 函式，連線失敗或 Discord 暫時出錯時等一下再試"""
         for delay in RETRY_DELAYS:
             try:
                 return await request(*args)
-            except (aiohttp.ClientError, ConnectionError, asyncio.TimeoutError, discord.DiscordServerError) as e:
-                # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用
-                if isinstance(e, aiohttp.ClientResponseError) and e.status < 500:
+            except (aiohttp.ClientError, ConnectionError, asyncio.TimeoutError, discord.HTTPException) as e:
+                # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用；429 是請求太多暫時被擋，等一下就好
+                if isinstance(e, (aiohttp.ClientResponseError, discord.HTTPException)) and e.status < 500 and e.status != 429:
                     raise
                 func.time_print(f"訊息歸檔: 連線失敗（{type(e).__name__}），{delay} 秒後再試")
             await asyncio.sleep(delay)
         return await request(*args)
+
+    async def wait_for_guild(self):
+        """啟動或重新連線時，bot 記得的頻道是空的，等收到伺服器的資料才繼續"""
+        while not (self.guild and self.guild.channels):
+            await asyncio.sleep(1)
 
 
     # -----------------------------------------------------------------------
@@ -249,6 +258,8 @@ class ArchiveCog(MyCog):
 
     async def download_attachments(self):
         """依序下載新訊息的附件"""
+        # 啟動時就有要下載的附件，等找得到後台頻道再開始，通知才送得出去
+        await self.wait_for_guild()
         while True:
             attachment = await self.download_queue.get()
             try:
@@ -265,10 +276,10 @@ class ArchiveCog(MyCog):
 
         if self.attachment_total + attachment['size'] > ATTACHMENT_LIMIT:
             if not self.limit_reported:
-                self.limit_reported = True
                 await self.panel_channel.send(
                     f"訊息歸檔: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載（訊息內容照常歸檔）"
                 )
+                self.limit_reported = True
             return
 
         # 檔名用附件 ID，不用成員取的檔名，只保留副檔名
@@ -279,7 +290,7 @@ class ArchiveCog(MyCog):
         os.makedirs(folder, exist_ok=True)
 
         try:
-            async with self.bot.session.get(attachment['url']) as resp:
+            async with self.bot.session.get(attachment['url'], timeout=DOWNLOAD_TIMEOUT) as resp:
                 resp.raise_for_status()
                 with open(tmp_path, "wb") as f:
                     async for chunk in resp.content.iter_chunked(DOWNLOAD_CHUNK_SIZE):
@@ -380,9 +391,8 @@ class ArchiveCog(MyCog):
 
     async def get_scan_targets(self):
         """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道記在 scan_errors"""
-        # 重新連線時，bot 記得的頻道會先被清空，等收到新的資料才繼續；之後都用同一份，途中再重新連線也不受影響
-        while not (self.guild and self.guild.channels):
-            await asyncio.sleep(1)
+        # 之後都用同一份，途中重新連線也不受影響
+        await self.wait_for_guild()
         guild = self.guild
 
         async def save_channels():
@@ -527,6 +537,7 @@ class ArchiveCog(MyCog):
             if self.thread_errors:
                 text += f"\n封存的討論串抓取失敗，下次掃描會再試：{'、'.join(self.thread_errors[:20])}"
             func.time_print(text)
+            await self.wait_for_guild()
             await self.retry(self.panel_channel.send, f"{text}\n{self.get_status_text()}"[:2000])
 
         except Exception as e:

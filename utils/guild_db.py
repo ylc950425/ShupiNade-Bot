@@ -115,6 +115,8 @@ def init_db() -> bool:
                 )
                 """
             )
+            # 同一個附件可能在好幾則訊息裡，用附件 ID 找時不用掃整張表
+            conn.execute("CREATE INDEX attachment_attachment_id ON attachment (attachment_id)")
             # 成員：現在在伺服器的人，加上已經離開但發言過的人、webhook，每人一筆
             # in_guild 是現在還在不在伺服器；不知道的時間、沒有成員資料的人的 raw 都是 NULL
             conn.execute(
@@ -488,7 +490,11 @@ def edit_message(message: dict):
 def _update_message(conn, message: dict):
     """掃描到已經存過的訊息：和存的不一樣的話，就是 bot 離線時有變動"""
     message_id = int(message["id"])
-    old = conn.execute("SELECT content, edited_at, reactions FROM message WHERE message_id = ?", (message_id,)).fetchone()
+    old = conn.execute("SELECT content, edited_at, reactions, deleted_at FROM message WHERE message_id = ?", (message_id,)).fetchone()
+
+    # 之前掃描時剛好讀不到(例如頻道的權限被關掉)，會被當成已刪除，又抓得到就改回來
+    if old["deleted_at"]:
+        conn.execute("UPDATE message SET deleted_at = NULL WHERE message_id = ?", (message_id,))
 
     if (old["content"], old["edited_at"]) != (message["content"], _get_timestamp(message.get("edited_timestamp"))):
         _edit_message(conn, message)
