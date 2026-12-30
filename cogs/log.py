@@ -203,17 +203,23 @@ class LogCog(MyCog):
             await self.report_error(e)
 
 
+    def get_related_emoji(self, sticker: discord.GuildSticker):
+        """取得貼圖的相關表符: 自訂表符存的是 ID，一般表符存的是名稱(例如 wave)"""
+        tags = sticker.emoji
+        # 一般表符的名稱也可能全是數字(例如 100)，所以找不到自訂表符時當作名稱
+        emoji = self.guild.get_emoji(int(tags)) if tags.isdecimal() else None
+        return emoji or (f":{tags}:" if tags.isascii() else tags)
+
+
     @commands.Cog.listener()
     async def on_guild_stickers_update(self, guild: discord.Guild, before: list[discord.GuildSticker], after: list[discord.GuildSticker]):
         try:
             for aft in after:
                 if aft not in before:
 
-                    emoji = self.guild.get_emoji(int(aft.emoji))
-
                     embed = discord.Embed(title="貼圖新增", timestamp=t.datetime.now(), color=0x00DB00)
                     embed.add_field(name="名稱", value=aft.name, inline=True)
-                    embed.add_field(name="相關表符", value=emoji, inline=True)
+                    embed.add_field(name="相關表符", value=self.get_related_emoji(aft), inline=True)
                     embed.add_field(name="簡介", value=aft.description, inline=False)
 
                     await self.guild_log_channel.send(embed=embed, stickers=[aft])
@@ -222,11 +228,9 @@ class LogCog(MyCog):
             for bef in before:
                 if bef not in after:
 
-                    emoji = self.guild.get_emoji(int(bef.emoji))
-
                     embed = discord.Embed(title="貼圖刪除", timestamp=t.datetime.now(), color=0x00DB00)
                     embed.add_field(name="名稱", value=bef.name, inline=True)
-                    embed.add_field(name="相關表符", value=emoji, inline=True)
+                    embed.add_field(name="相關表符", value=self.get_related_emoji(bef), inline=True)
                     embed.add_field(name="簡介", value=bef.description, inline=False)
 
                     await self.guild_log_channel.send(embed=embed)
@@ -242,10 +246,8 @@ class LogCog(MyCog):
                         embed.add_field(name="更新名稱", value=aft.name, inline=False)
 
                     if bef.emoji != aft.emoji:
-                        bef_emoji = self.guild.get_emoji(int(bef.emoji))
-                        aft_emoji = self.guild.get_emoji(int(aft.emoji))
-                        embed.add_field(name="原始相關表符", value=bef_emoji, inline=False)
-                        embed.add_field(name="更新相關表符", value=aft_emoji, inline=False)
+                        embed.add_field(name="原始相關表符", value=self.get_related_emoji(bef), inline=False)
+                        embed.add_field(name="更新相關表符", value=self.get_related_emoji(aft), inline=False)
 
                     if bef.description != aft.description:
                         embed.add_field(name="原始簡介", value=bef.description, inline=False)
