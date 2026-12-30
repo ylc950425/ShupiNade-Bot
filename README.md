@@ -89,7 +89,7 @@
 ### 訊息歸檔 (`archive.py`)
 - **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。訊息被編輯時，變更前後的內容和附件會記在 `change_log`；被刪除的訊息只記下刪除時間，內容會留著。誰按了、收回了哪個反應也會記錄。私訊和後台頻道不歸檔
 - **伺服器資料**：成員、身份組、頻道、表符、貼圖、邀請連結、封鎖、審核日誌有變動時，當下就更新 `data/guild.db`。前五種的資料變更前後的值，都會記在 `change_log`。離開的成員和被刪除的身份組、頻道、表符、貼圖會留著紀錄；原本就有的資料，要掃描過一次才會存進去
-- **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
+- **附件**：成員新發的附件（包含轉發的訊息裡的）會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的，後台頻道除外），同時存下成員、身份組、表符、貼圖、邀請連結、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃
 - **自動掃描**：手動開始過一次掃描之後，Bot 每次啟動、或斷線後重新連線時，都會自動再掃一次，補上離線期間漏掉的訊息和變動，包含上次掃描之後的訊息被編輯或刪除
 - **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`
@@ -377,9 +377,9 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | 資料表 | 內容 | 欄位 |
 |--------|------|------|
 | `message` | 訊息，每則一筆 | `message_id`、`channel_id`（頻道或討論串）、`user_id`、`is_bot`（Bot 或 webhook 發的是 1）、`type`（Discord 的訊息類型編號，0 一般、19 回覆、7 加入伺服器等）、`sent_at`、`edited_at`、`deleted_at`（沒有被刪除是 NULL）、`reply_to`（回覆哪一則）、`content`、`reactions`（各表符的數量，JSON，自訂表符用 ID 表示） |
-| `message_raw` | Discord 給的整包原始資料，貼圖、提及、投票、轉傳內容等都在裡面 | `message_id`、`raw`（用 zlib 壓縮的 JSON） |
-| `reaction` | 誰按了哪個反應，每人在每則訊息按的每個表符一筆。開始歸檔後才按的才有 | `message_id`、`user_id`、`emoji`（自訂表符用 ID 表示）、`added_at`（按的時間）、`removed_at`（收回或被移除的時間，還在的是 NULL） |
-| `attachment` | 附件，每個一筆 | `message_id`、`attachment_id`、`name`、`size`（位元組）、`content_type`、`saved`（下載後的路徑，沒有下載是 NULL） |
+| `message_raw` | Discord 給的整包原始資料，貼圖、提及、投票、轉發的內容等都在裡面 | `message_id`、`raw`（用 zlib 壓縮的 JSON） |
+| `reaction` | 誰按了哪個反應，每人在每則訊息按的每個表符一筆。開始歸檔前、或 Bot 離線時按的，要等他收回時才會記錄 | `message_id`、`user_id`、`emoji`（自訂表符用 ID 表示）、`added_at`（按的時間，不知道是 NULL）、`removed_at`（收回或被移除的時間，還在的是 NULL） |
+| `attachment` | 附件，每則訊息的每個附件一筆，被轉發的附件在每則轉發的訊息各有一筆 | `message_id`、`attachment_id`、`name`、`size`（位元組）、`content_type`、`saved`（下載後的路徑，沒有下載是 NULL） |
 | `member` | 成員，每人一筆，含已離開但發言過的人和 webhook | `user_id`、`name`（帳號名稱）、`display_name`（帳號的顯示名稱）、`nick`（在這個伺服器的暱稱）、`is_bot`、`in_guild`（現在還在伺服器是 1）、`joined_at`（加入時間）、`left_at`（離開時間，不知道是 NULL）、`raw`（已經離開、沒有成員資料的人是 NULL） |
 | `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL）、`raw` |
 | `member_role` | 誰有哪個身份組，每人的每個身份組一筆，離開的人保留離開前的身份組 | `user_id`、`role_id` |

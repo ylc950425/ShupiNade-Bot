@@ -88,7 +88,7 @@ def init_db() -> bool:
             # 訊息的整包原始資料(壓縮過的 JSON)，和 message 分開放，統計時才不用讀到這些
             conn.execute("CREATE TABLE message_raw (message_id INTEGER PRIMARY KEY, raw BLOB NOT NULL)")
             # 誰按了哪個反應：每人在每則訊息按的每個表符一筆，emoji 的寫法和 message 的 reactions 一樣
-            # 收回或被移除的只會填上 removed_at；不知道什麼時候按的 added_at 是 NULL
+            # 收回或被移除的只會填上 removed_at；歸檔前或 bot 離線時按的，收回時才知道是誰，added_at 是 NULL
             conn.execute(
                 """
                 CREATE TABLE reaction (
@@ -330,7 +330,7 @@ def _get_member_fields(member: dict) -> dict:
 
 def _get_message_fields(message: dict) -> dict:
     """訊息只記內容和附件(附件 ID 的清單)，不記其他的，因為 Discord 會自動補上連結預覽等"""
-    attachment_ids = sorted(int(attachment["id"]) for attachment in _get_attachments(message))
+    attachment_ids = sorted(int(attachment["id"]) for attachment in get_attachments(message))
     return {"content": message["content"], "attachments": _to_json(attachment_ids)}
 
 
@@ -352,8 +352,8 @@ def _log_changes(conn, kind: str, item_id: int, changes: list[tuple], changed_at
 # 訊息
 # ---------------------------------------------------------------------------
 
-def _get_attachments(message: dict) -> list[dict]:
-    """訊息的附件，包含轉傳進來的訊息裡的附件"""
+def get_attachments(message: dict) -> list[dict]:
+    """訊息的附件，包含轉發的訊息裡的附件"""
     attachments = list(message.get("attachments", []))
     for snapshot in message.get("message_snapshots", []):
         attachments += snapshot["message"].get("attachments", [])
@@ -364,7 +364,7 @@ def _insert_attachments(conn, message: dict):
     conn.executemany(
         "INSERT INTO attachment (message_id, attachment_id, name, size, content_type) VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT (message_id, attachment_id) DO NOTHING",
-        [(int(message["id"]), int(a["id"]), a["filename"], a["size"], a.get("content_type")) for a in _get_attachments(message)]
+        [(int(message["id"]), int(a["id"]), a["filename"], a["size"], a.get("content_type")) for a in get_attachments(message)]
     )
 
 
@@ -461,9 +461,14 @@ def _edit_message(conn, message: dict):
         return
 
     old_message = _unpack(old["raw"])
-    # bot 離線時的編輯，之後掃描才會發現，所以用 Discord 給的編輯時間；編輯時間沒有變的話就用現在的時間
     edited_at = _get_timestamp(message.get("edited_timestamp"))
-    changed_at = edited_at if edited_at != _get_timestamp(old_message.get("edited_timestamp")) else None
+    old_edited_at = _get_timestamp(old_message.get("edited_timestamp"))
+    # 掃描時排隊的通知，可能比掃描抓到的內容舊，不能蓋掉新的
+    if (edited_at or 0) < (old_edited_at or 0):
+        return
+
+    # bot 離線時的編輯，之後掃描才會發現，所以用 Discord 給的編輯時間；編輯時間沒有變的話就用現在的時間
+    changed_at = edited_at if edited_at != old_edited_at else None
     changes = _compare(_get_message_fields(old_message), _get_message_fields(message))
     _log_changes(conn, "message", message_id, changes, changed_at)
     conn.execute(
@@ -515,20 +520,30 @@ def change_reactions(message_id: int, user_id: int | None, emoji: dict | None, c
     emoji_key = get_emoji_key(emoji) if emoji else None
 
     with get_connection(DB_PATH) as conn:
+        if change is not None:
+            # 即時的通知，動態的表符一定會附 animated
+            _insert_used_emoji(conn, emoji, bool(emoji.get("animated")))
+
         if change == 1:
             conn.execute(
                 "INSERT INTO reaction (message_id, user_id, emoji, added_at) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (message_id, user_id, emoji) DO UPDATE SET added_at = excluded.added_at, removed_at = NULL",
                 (message_id, user_id, emoji_key, now)
             )
-            # 即時的通知，動態的表符一定會附 animated
-            _insert_used_emoji(conn, emoji, bool(emoji.get("animated")))
-        else:
-            # user_id、emoji_key 是 None 時不限定
+        elif change == -1:
+            # 沒有他按的紀錄時(歸檔前或 bot 離線時按的)也要新增，收回之後就查不到他按過了
+            # 紀錄是已經收回的話，代表他在 bot 離線時又按了一次，按的時間不知道
             conn.execute(
-                "UPDATE reaction SET removed_at = ? "
-                "WHERE message_id = ? AND user_id = coalesce(?, user_id) AND emoji = coalesce(?, emoji) AND removed_at IS NULL",
-                (now, message_id, user_id, emoji_key)
+                "INSERT INTO reaction (message_id, user_id, emoji, removed_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (message_id, user_id, emoji) DO UPDATE SET "
+                "added_at = CASE WHEN removed_at IS NULL THEN added_at END, removed_at = excluded.removed_at",
+                (message_id, user_id, emoji_key, now)
+            )
+        else:
+            # emoji_key 是 None 時不限定
+            conn.execute(
+                "UPDATE reaction SET removed_at = ? WHERE message_id = ? AND emoji = coalesce(?, emoji) AND removed_at IS NULL",
+                (now, message_id, emoji_key)
             )
 
         row = conn.execute("SELECT reactions FROM message WHERE message_id = ?", (message_id,)).fetchone()
@@ -551,12 +566,17 @@ def change_reactions(message_id: int, user_id: int | None, emoji: dict | None, c
         )
 
 
-def set_attachment_saved(message_id: int, attachment_id: int, path: str):
-    """記下附件下載後的檔案路徑"""
+def get_attachment_saved(attachment_id: int) -> str | None:
+    """這個附件之前下載到哪裡，還沒下載過是 None(同一個附件可能被轉發很多次，不用重複下載)"""
     with get_connection(DB_PATH) as conn:
-        conn.execute(
-            "UPDATE attachment SET saved = ? WHERE message_id = ? AND attachment_id = ?", (path, message_id, attachment_id)
-        )
+        row = conn.execute("SELECT saved FROM attachment WHERE attachment_id = ? AND saved IS NOT NULL LIMIT 1", (attachment_id,)).fetchone()
+        return row and row["saved"]
+
+
+def set_attachment_saved(attachment_id: int, path: str):
+    """記下附件下載後的檔案路徑，轉發過這個附件的訊息也一起記"""
+    with get_connection(DB_PATH) as conn:
+        conn.execute("UPDATE attachment SET saved = ? WHERE attachment_id = ?", (path, attachment_id))
 
 
 # ---------------------------------------------------------------------------
@@ -929,8 +949,10 @@ def get_scan_progress() -> dict[int, int]:
 def get_status() -> dict:
     """目前存了多少資料"""
     with get_connection(DB_PATH) as conn:
+        # 同一個附件被轉發很多次，也只算一個
         attachment = conn.execute(
-            "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size, COUNT(saved) AS saved_count FROM attachment"
+            "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size, COUNT(saved) AS saved_count "
+            "FROM (SELECT MAX(size) AS size, MAX(saved) AS saved FROM attachment GROUP BY attachment_id)"
         ).fetchone()
         return {
             "message_count": conn.execute("SELECT COUNT(*) FROM message").fetchone()[0],

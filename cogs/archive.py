@@ -56,8 +56,8 @@ class ArchiveCog(MyCog):
         super().__init__(bot)
         self.scan_task: asyncio.Task | None = None
         self.download_task: asyncio.Task | None = None
-        # 等待下載的附件：(訊息ID, 附件原始資料)
-        self.download_queue: asyncio.Queue[tuple[int, dict]] = asyncio.Queue()
+        # 等待下載的附件(原始資料)
+        self.download_queue: asyncio.Queue[dict] = asyncio.Queue()
         # 這次掃描的結果：掃完幾個頻道和討論串、沒掃到的(名稱, 原因)、封存的討論串抓不到的頻道名稱
         self.finished_count = 0
         self.scan_errors: list[tuple[str, str]] = []
@@ -147,8 +147,8 @@ class ArchiveCog(MyCog):
                 guild_db.save_message(data)
                 # bot 發的附件不下載：訊息刪除紀錄會重新上傳成員的附件，下載會重複
                 if not data['author'].get('bot'):
-                    for attachment in data['attachments']:
-                        self.download_queue.put_nowait((int(data['id']), attachment))
+                    for attachment in guild_db.get_attachments(data):
+                        self.download_queue.put_nowait(attachment)
 
             case "MESSAGE_UPDATE":
                 # 資料不完整的更新事件無法比對，略過
@@ -215,13 +215,19 @@ class ArchiveCog(MyCog):
     async def download_attachments(self):
         """依序下載新訊息的附件"""
         while True:
-            message_id, attachment = await self.download_queue.get()
+            attachment = await self.download_queue.get()
             try:
-                await self.download_attachment(message_id, attachment)
+                await self.download_attachment(attachment)
             except Exception as e:
                 await self.report_live_error(e)
 
-    async def download_attachment(self, message_id: int, attachment: dict):
+    async def download_attachment(self, attachment: dict):
+        attachment_id = int(attachment['id'])
+        saved = guild_db.get_attachment_saved(attachment_id)
+        if saved and os.path.exists(saved):
+            guild_db.set_attachment_saved(attachment_id, saved)
+            return
+
         if self.attachment_total + attachment['size'] > ATTACHMENT_LIMIT:
             if not self.limit_reported:
                 self.limit_reported = True
@@ -233,7 +239,7 @@ class ArchiveCog(MyCog):
         # 檔名用附件 ID，不用成員取的檔名，只保留副檔名
         extension = re.search(r"\.[A-Za-z0-9]{1,10}$", attachment['filename'])
         folder = f"{ATTACHMENT_DIR}/{t.datetime.now():%Y-%m}"
-        path = f"{folder}/{attachment['id']}{extension.group() if extension else ''}"
+        path = f"{folder}/{attachment_id}{extension.group() if extension else ''}"
         tmp_path = f"{path}.tmp"
         os.makedirs(folder, exist_ok=True)
 
@@ -250,7 +256,7 @@ class ArchiveCog(MyCog):
                 os.remove(tmp_path)
 
         self.attachment_total += os.path.getsize(path)
-        guild_db.set_attachment_saved(message_id, int(attachment['id']), path)
+        guild_db.set_attachment_saved(attachment_id, path)
 
 
     # -----------------------------------------------------------------------
@@ -360,7 +366,12 @@ class ArchiveCog(MyCog):
             if channel_id == PANEL_CHANNEL_ID:
                 continue
 
-            permissions = self.guild.get_channel(channel_id).permissions_for(self.guild.me)
+            guild_channel = self.guild.get_channel(channel_id)
+            # 抓到清單之後才被刪除的頻道
+            if guild_channel is None:
+                continue
+
+            permissions = guild_channel.permissions_for(self.guild.me)
             # 沒有「讀取訊息歷史」的權限時，Discord 會回傳空的清單而不是錯誤，所以要先檢查
             readable = permissions.view_channel and permissions.read_message_history
             if channel['type'] in (2, 13):
