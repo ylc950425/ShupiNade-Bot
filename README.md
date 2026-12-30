@@ -380,7 +380,7 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `member` | 成員，每人一筆，含已離開但發言過的人和 webhook | `user_id`、`name`（帳號名稱）、`display_name`（帳號的顯示名稱）、`nick`（在這個伺服器的暱稱）、`is_bot`、`in_guild`（現在還在伺服器是 1）、`joined_at`（加入時間）、`left_at`（離開時間，不知道是 NULL）、`last_sent_at`（最後發言時間，沒有發言過是 NULL） |
 | `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL） |
 | `member_role` | 誰有哪個身份組，每人的每個身份組一筆，離開的人保留離開前的身份組 | `user_id`、`role_id` |
-| `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`last_message_id`（掃描到哪一則）、`finished_at`（掃完的時間）、`error`（上次掃描失敗的原因） |
+| `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`scanned_message_id`（掃描到哪一則，還沒掃過是 0） |
 | `guild_data` | 訊息以外的伺服器資料，掃描時更新；頻道、成員、身份組有變動時也會更新 | `kind`（`member`、`role`、`emoji`、`sticker`、`ban`、`audit_log`、`channel`）、`item_id`、`saved_at`、`data`（原始資料，JSON） |
 
 ---

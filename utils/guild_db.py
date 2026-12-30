@@ -122,18 +122,15 @@ def init_db() -> bool:
                 )
                 """
             )
-            # 頻道和討論串：last_message_id 是掃描到哪一則，下次從這裡接著掃
-            # error 是上次掃描失敗的原因，沒有失敗就是 NULL
+            # 頻道和討論串：scanned_message_id 是掃描到哪一則，下次從這裡接著掃，還沒掃過是 0
             conn.execute(
                 """
                 CREATE TABLE channel (
-                    channel_id      INTEGER PRIMARY KEY,
-                    name            TEXT    NOT NULL,
-                    type            INTEGER NOT NULL,
-                    parent_id       INTEGER,
-                    last_message_id INTEGER NOT NULL,
-                    finished_at     INTEGER,
-                    error           TEXT
+                    channel_id         INTEGER PRIMARY KEY,
+                    name               TEXT    NOT NULL,
+                    type               INTEGER NOT NULL,
+                    parent_id          INTEGER,
+                    scanned_message_id INTEGER NOT NULL
                 )
                 """
             )
@@ -245,14 +242,14 @@ def save_message(message: dict):
         _insert_message(conn, message)
 
 
-def save_scanned_messages(channel_id: int, messages: list[dict], last_message_id: int) -> int:
+def save_scanned_messages(channel_id: int, messages: list[dict], scanned_message_id: int) -> int:
     """儲存掃描到的一批訊息，並記下這個頻道掃到哪一則
 
     寫在同一筆交易內，中斷時不會發生「記成掃過了，訊息卻沒存到」。回傳: 新增了幾則
     """
     with get_connection(DB_PATH) as conn:
         added = sum(_insert_message(conn, message) for message in messages)
-        conn.execute("UPDATE channel SET last_message_id = ? WHERE channel_id = ?", (last_message_id, channel_id))
+        conn.execute("UPDATE channel SET scanned_message_id = ? WHERE channel_id = ?", (scanned_message_id, channel_id))
     return added
 
 
@@ -435,7 +432,7 @@ def save_channels(channels: list[dict]):
     with get_connection(DB_PATH) as conn:
         _insert_guild_data(conn, "channel", {int(channel["id"]): channel for channel in channels})
         conn.executemany(
-            "INSERT INTO channel (channel_id, name, type, parent_id, last_message_id) VALUES (?, ?, ?, ?, 0) "
+            "INSERT INTO channel (channel_id, name, type, parent_id, scanned_message_id) VALUES (?, ?, ?, ?, 0) "
             "ON CONFLICT (channel_id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id",
             [(int(c["id"]), c["name"], c["type"], int(c["parent_id"]) if c.get("parent_id") else None) for c in channels]
         )
@@ -444,16 +441,7 @@ def save_channels(channels: list[dict]):
 def get_scan_progress() -> dict[int, int]:
     """每個頻道掃描到哪一則：{頻道ID: 訊息ID}"""
     with get_connection(DB_PATH) as conn:
-        return {row["channel_id"]: row["last_message_id"] for row in conn.execute("SELECT channel_id, last_message_id FROM channel")}
-
-
-def set_scan_result(channel_id: int, error: str | None = None):
-    """記下頻道掃描的結果：掃完了，或是失敗的原因"""
-    with get_connection(DB_PATH) as conn:
-        if error is None:
-            conn.execute("UPDATE channel SET finished_at = ?, error = NULL WHERE channel_id = ?", (int(time.time()), channel_id))
-        else:
-            conn.execute("UPDATE channel SET error = ? WHERE channel_id = ?", (error, channel_id))
+        return {row["channel_id"]: row["scanned_message_id"] for row in conn.execute("SELECT channel_id, scanned_message_id FROM channel")}
 
 
 # ---------------------------------------------------------------------------
@@ -471,8 +459,6 @@ def get_status() -> dict:
             "attachment_count": attachment["count"],
             "attachment_size": attachment["size"],
             "attachment_saved_count": attachment["saved_count"],
-            "finished_count": conn.execute("SELECT COUNT(*) FROM channel WHERE finished_at IS NOT NULL AND error IS NULL").fetchone()[0],
-            "errors": [(row["name"], row["error"]) for row in conn.execute("SELECT name, error FROM channel WHERE error IS NOT NULL")],
         }
 
 

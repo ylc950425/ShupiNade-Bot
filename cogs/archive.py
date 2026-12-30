@@ -55,7 +55,9 @@ class ArchiveCog(MyCog):
         self.download_task: asyncio.Task | None = None
         # 等待下載的附件：(訊息ID, 附件原始資料)
         self.download_queue: asyncio.Queue[tuple[int, dict]] = asyncio.Queue()
-        # 這次掃描時，封存的討論串抓不到的頻道名稱
+        # 這次掃描的結果：掃完幾個頻道和討論串、沒掃到的(名稱, 原因)、封存的討論串抓不到的頻道名稱
+        self.finished_count = 0
+        self.scan_errors: list[tuple[str, str]] = []
         self.thread_errors: list[str] = []
         self.attachment_total = 0
         self.limit_reported = False
@@ -271,7 +273,7 @@ class ArchiveCog(MyCog):
         return threads
 
     async def get_scan_targets(self):
-        """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道會記下原因"""
+        """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道記在 scan_errors"""
         channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
         active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
         guild_db.save_channels(channels + active_threads)
@@ -288,7 +290,7 @@ class ArchiveCog(MyCog):
             if channel['type'] in (2, 13):
                 readable = readable and permissions.connect
             if not readable:
-                guild_db.set_scan_result(channel_id, "沒有權限讀取")
+                self.scan_errors.append((channel['name'], "沒有權限讀取"))
                 continue
 
             if channel['type'] in MESSAGE_CHANNEL_TYPES:
@@ -307,31 +309,30 @@ class ArchiveCog(MyCog):
 
         return targets
 
-    async def scan_channel(self, channel: dict, last_message_id: int):
+    async def scan_channel(self, channel: dict, scanned_message_id: int):
         """從上次掃到的地方開始，由舊到新存下頻道的訊息。回傳: 新增了幾則"""
         channel_id = int(channel['id'])
         newest = channel.get('last_message_id')
         added = scanned = 0
 
-        while newest is None or last_message_id < int(newest):
-            messages = await self.bot.http.logs_from(channel_id, 100, after=last_message_id)
+        while newest is None or scanned_message_id < int(newest):
+            messages = await self.bot.http.logs_from(channel_id, 100, after=scanned_message_id)
             if not messages:
                 break
 
-            last_message_id = max(int(message['id']) for message in messages)
-            added += guild_db.save_scanned_messages(channel_id, messages, last_message_id)
+            scanned_message_id = max(int(message['id']) for message in messages)
+            added += guild_db.save_scanned_messages(channel_id, messages, scanned_message_id)
             scanned += len(messages)
             if scanned // 10000 > (scanned - len(messages)) // 10000:
                 func.time_print(f"訊息歸檔: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")
 
-        guild_db.set_scan_result(channel_id)
         return added
 
     async def scan(self):
         """掃描伺服器所有頻道和討論串的訊息，中斷後再執行會從上次的地方接著掃"""
         try:
             start_time = time.monotonic()
-            self.thread_errors = []
+            self.finished_count, self.scan_errors, self.thread_errors = 0, [], []
             missing = await self.save_guild_data()
             targets = await self.get_scan_targets()
             progress = guild_db.get_scan_progress()
@@ -342,11 +343,12 @@ class ArchiveCog(MyCog):
                 try:
                     added = await self.scan_channel(channel, progress[int(channel['id'])])
                     total += added
+                    self.finished_count += 1
                     if added:
                         func.time_print(f"訊息歸檔: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
                 except Exception as e:
                     # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
-                    guild_db.set_scan_result(int(channel['id']), "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__)
+                    self.scan_errors.append((channel['name'], "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__))
                     print_error("archive.ArchiveCog.scan", e)
 
             minutes = (time.monotonic() - start_time) / 60
@@ -371,11 +373,13 @@ class ArchiveCog(MyCog):
             f"- 訊息：{status['message_count']:,} 則，資料庫檔案 {format_size(os.path.getsize(guild_db.DB_PATH))}",
             f"- 附件：{status['attachment_count']:,} 個，共 {format_size(status['attachment_size'])}；"
             f"已下載 {status['attachment_saved_count']:,} 個，占用 {format_size(self.attachment_total)}",
-            f"- 已掃完的頻道和討論串：{status['finished_count']:,} 個",
         ]
-        if status['errors']:
-            names = "、".join(f"{name}（{error}）" for name, error in status['errors'][:20])
-            lines.append(f"- 沒掃到的頻道和討論串：{len(status['errors'])} 個，{names}{'……' if len(status['errors']) > 20 else ''}")
+        # 掃描的結果沒有存進資料庫，bot 重啟後還沒掃描過就不顯示
+        if self.scan_task:
+            lines.append(f"- 這次掃描已掃完的頻道和討論串：{self.finished_count:,} 個")
+        if self.scan_errors:
+            names = "、".join(f"{name}（{error}）" for name, error in self.scan_errors[:20])
+            lines.append(f"- 沒掃到的頻道和討論串：{len(self.scan_errors)} 個，{names}{'……' if len(self.scan_errors) > 20 else ''}")
         return "\n".join(lines)[:1800]  # Discord 單則訊息上限為 2000 字
 
 
