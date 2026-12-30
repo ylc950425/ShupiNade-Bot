@@ -288,7 +288,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
     ],
     "image": {
         "omikuji": [ { "name": "籤名", "url": "圖片URL（不含副檔名）" } ],
-        "omikuji_old": [ { "name": "籤名", "url": "換掉的舊圖片URL（不含副檔名）" } ],
+        "omikuji_old": [ { "name": "籤名", "url": "換掉的舊圖片URL（不含副檔名和 ? 後面的部分）" } ],
         "coin":    [ { "name": "裏/表", "url": "圖片URL（不含副檔名）" } ]
     },
     "welcome_message": "歡迎訊息，可用 {member} {guild} {rule_channel} 作為變數",

@@ -611,6 +611,10 @@ class ArchiveCog(MyCog):
         # omikuji_old 是換掉的舊籤圖，只用來認出以前的求籤結果，沒有換過就不用填
         all_omikuji = settings['image']['omikuji'] + settings['image'].get('omikuji_old', [])
         names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in all_omikuji}
+        # 圖片放在 Discord 上時，網址 ? 後面是會變動的驗證碼：比對時去掉，顯示時留著才打得開
+        full_urls = {omikuji['image'].split("?")[0]: omikuji['image'] for omikuji in found}
+        for omikuji in found:
+            omikuji['image'] = omikuji['image'].split("?")[0]
 
         rows = [
             (omikuji['message_id'], omikuji['user_id'], names[omikuji['image']], guild_db.get_id_time(omikuji['message_id']))
@@ -623,7 +627,7 @@ class ArchiveCog(MyCog):
         lines += [f"- {name}：{count:,} 次" for name, count in sorted(Counter(row[2] for row in rows).items())]
         if unknown_users:
             lines.append(f"- 不知道是誰求的：{unknown_users:,} 次")
-        lines += [f"- 不認得的籤：{count:,} 次，圖片 <{image}>" for image, count in unknown_images.most_common()]
+        lines += [f"- 不認得的籤：{count:,} 次，圖片 <{full_urls[image]}>" for image, count in unknown_images.most_common()]
 
         if action == "save":
             added = game_db.save_omikuji_rows(rows)
