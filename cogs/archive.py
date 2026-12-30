@@ -94,7 +94,7 @@ class ArchiveCog(MyCog):
 
     async def cog_load(self):
         if guild_db.init_db():
-            func.time_print(f"訊息歸檔: 原本沒有資料庫，已建立新的 {guild_db.DB_PATH}")
+            func.time_print(f"建立資料庫: {guild_db.DB_PATH}")
         self.attachment_total = get_folder_size(ATTACHMENT_DIR)
         # 上次停止時還沒下載完、或下載失敗的附件
         after = discord.utils.time_snowflake(discord.utils.utcnow() - PENDING_ATTACHMENT_AGE)
