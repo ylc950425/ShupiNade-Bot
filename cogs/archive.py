@@ -17,6 +17,7 @@ import time
 settings = func.read_json("settings")
 
 GUILD_ID = settings['id']['guild']
+PANEL_CHANNEL_ID = settings['id']['channel']['bot']['panel']
 
 # 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
 ARCHIVE_EVENT = re.compile(r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE)|GUILD_(MEMBER|ROLE)_[A-Z]+)"')
@@ -65,7 +66,7 @@ class ArchiveCog(MyCog):
 
     # 只能在後台頻道使用這個模組的指令
     async def cog_check(self, ctx: commands.Context):
-        return ctx.channel.id == settings['id']['channel']['bot']['panel']
+        return ctx.channel.id == PANEL_CHANNEL_ID
 
     async def cog_command_error(self, ctx: commands.Context, error: Exception):
         if not isinstance(error, (commands.CheckFailure, commands.UserInputError)):
@@ -284,6 +285,10 @@ class ArchiveCog(MyCog):
                 continue
 
             channel_id = int(channel['id'])
+            # 後台頻道和裡面的討論串不掃描
+            if channel_id == PANEL_CHANNEL_ID:
+                continue
+
             permissions = self.guild.get_channel(channel_id).permissions_for(self.guild.me)
             # 沒有「讀取訊息歷史」的權限時，Discord 會回傳空的清單而不是錯誤，所以要先檢查
             readable = permissions.view_channel and permissions.read_message_history
