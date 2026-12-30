@@ -171,12 +171,15 @@ def init_db() -> bool:
                 """
             )
             # 自訂表符、貼圖：user_id 是誰上傳的，沒有權限看是 NULL；被刪除的只會填上 deleted_at
+            # 表符還包含反應裡用到的別的伺服器的表符(名稱之後查不到，所以要先存)，in_guild 是現在還在不在這個伺服器
+            # 別的伺服器的表符，不知道是不是動態時 animated 是 NULL
             conn.execute(
                 """
                 CREATE TABLE emoji (
                     emoji_id   INTEGER PRIMARY KEY,
                     name       TEXT    NOT NULL,
-                    animated   INTEGER NOT NULL,
+                    animated   INTEGER,
+                    in_guild   INTEGER NOT NULL,
                     user_id    INTEGER,
                     deleted_at INTEGER,
                     raw        BLOB    NOT NULL
@@ -336,12 +339,12 @@ def _compare(old: dict, new: dict) -> list[tuple]:
     return [(field, old[field], value) for field, value in new.items() if field in old and old[field] != value]
 
 
-def _log_changes(conn, kind: str, item_id: int, changes: list[tuple]):
-    """changes: [(項目, 變更前, 變更後)]"""
-    now = int(time.time())
+def _log_changes(conn, kind: str, item_id: int, changes: list[tuple], changed_at: int | None = None):
+    """changes: [(項目, 變更前, 變更後)]；changed_at: 變更的時間，不知道就用現在的時間"""
+    changed_at = changed_at or int(time.time())
     conn.executemany(
         "INSERT INTO change_log (kind, item_id, field, before, after, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
-        [(kind, item_id, *change, now) for change in changes]
+        [(kind, item_id, *change, changed_at) for change in changes]
     )
 
 
@@ -371,6 +374,12 @@ def _get_reactions(message: dict) -> str | None:
     return _to_json(reactions) if reactions else None
 
 
+def _insert_reaction_emojis(conn, message: dict):
+    for reaction in message.get("reactions", []):
+        # 沒有附 animated 的話，不確定是不是動態
+        _insert_used_emoji(conn, reaction["emoji"], reaction["emoji"].get("animated"))
+
+
 def _insert_message(conn, message: dict) -> bool:
     """新增一則訊息，已經存過的不會動。回傳: 有沒有新增"""
     message_id = int(message["id"])
@@ -391,6 +400,7 @@ def _insert_message(conn, message: dict) -> bool:
 
     conn.execute("INSERT INTO message_raw (message_id, raw) VALUES (?, ?)", (message_id, _pack(message)))
     _insert_attachments(conn, message)
+    _insert_reaction_emojis(conn, message)
     # 即時收到的訊息會附上發言者的成員資料：漏掉他加入的通知時(例如 bot 離線)，從這裡補上
     if message.get("member"):
         row = conn.execute("SELECT in_guild FROM member WHERE user_id = ?", (int(author["id"]),)).fetchone()
@@ -450,11 +460,15 @@ def _edit_message(conn, message: dict):
         _insert_message(conn, message)
         return
 
-    changes = _compare(_get_message_fields(_unpack(old["raw"])), _get_message_fields(message))
-    _log_changes(conn, "message", message_id, changes)
+    old_message = _unpack(old["raw"])
+    # bot 離線時的編輯，之後掃描才會發現，所以用 Discord 給的編輯時間；編輯時間沒有變的話就用現在的時間
+    edited_at = _get_timestamp(message.get("edited_timestamp"))
+    changed_at = edited_at if edited_at != _get_timestamp(old_message.get("edited_timestamp")) else None
+    changes = _compare(_get_message_fields(old_message), _get_message_fields(message))
+    _log_changes(conn, "message", message_id, changes, changed_at)
     conn.execute(
         "UPDATE message SET content = ?, edited_at = ? WHERE message_id = ?",
-        (message["content"], _get_timestamp(message.get("edited_timestamp")), message_id)
+        (message["content"], edited_at, message_id)
     )
     conn.execute("UPDATE message_raw SET raw = ? WHERE message_id = ?", (_pack(message), message_id))
     _insert_attachments(conn, message)
@@ -476,6 +490,7 @@ def _update_message(conn, message: dict):
     # 只知道數量，不知道是誰按的，所以 reaction 不會有紀錄
     if old["reactions"] != _get_reactions(message):
         conn.execute("UPDATE message SET reactions = ? WHERE message_id = ?", (_get_reactions(message), message_id))
+        _insert_reaction_emojis(conn, message)
 
 
 def _mark_deleted(conn, message_ids: list[int]):
@@ -491,12 +506,13 @@ def mark_deleted(message_ids: list[int]):
         _mark_deleted(conn, message_ids)
 
 
-def change_reactions(message_id: int, user_id: int | None, emoji_key: str | None, change: int | None):
+def change_reactions(message_id: int, user_id: int | None, emoji: dict | None, change: int | None):
     """更新訊息的反應數量，和誰按了哪個反應
 
-    change: 1 是按了、-1 是收回；None 是整個移除，這時 user_id 是 None。emoji_key 是 None 時移除所有表符
+    change: 1 是按了、-1 是收回；None 是整個移除，這時 user_id 是 None。emoji 是 None 時移除所有表符
     """
     now = int(time.time())
+    emoji_key = get_emoji_key(emoji) if emoji else None
 
     with get_connection(DB_PATH) as conn:
         if change == 1:
@@ -505,6 +521,8 @@ def change_reactions(message_id: int, user_id: int | None, emoji_key: str | None
                 "ON CONFLICT (message_id, user_id, emoji) DO UPDATE SET added_at = excluded.added_at, removed_at = NULL",
                 (message_id, user_id, emoji_key, now)
             )
+            # 即時的通知，動態的表符一定會附 animated
+            _insert_used_emoji(conn, emoji, bool(emoji.get("animated")))
         else:
             # user_id、emoji_key 是 None 時不限定
             conn.execute(
@@ -677,10 +695,22 @@ def _insert_emoji(conn, emoji: dict):
 
     # 變動的通知不一定會附上傳的人，沒有附就沿用之前存的
     conn.execute(
-        "INSERT INTO emoji (emoji_id, name, animated, user_id, raw) VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT (emoji_id) DO UPDATE SET name = excluded.name, animated = excluded.animated, "
+        "INSERT INTO emoji (emoji_id, name, animated, in_guild, user_id, raw) VALUES (?, ?, ?, 1, ?, ?) "
+        "ON CONFLICT (emoji_id) DO UPDATE SET name = excluded.name, animated = excluded.animated, in_guild = 1, "
         "user_id = COALESCE(excluded.user_id, user_id), deleted_at = NULL, raw = excluded.raw",
         (emoji_id, emoji["name"], bool(emoji.get("animated")), _get_uploader_id(emoji), _pack(emoji))
+    )
+
+
+def _insert_used_emoji(conn, emoji: dict, animated: bool | None):
+    """反應裡用到的自訂表符還沒存過的話，存下名稱：可能是別的伺服器的，或以前就從這個伺服器刪除的"""
+    # 一般表符沒有 ID；已經被刪除的表符，Discord 可能沒有附名稱
+    if not emoji.get("id") or not emoji.get("name"):
+        return
+    conn.execute(
+        "INSERT INTO emoji (emoji_id, name, animated, in_guild, raw) VALUES (?, ?, ?, 0, ?) "
+        "ON CONFLICT (emoji_id) DO UPDATE SET animated = excluded.animated WHERE animated IS NULL",
+        (int(emoji["id"]), emoji["name"], animated, _pack(emoji))
     )
 
 
@@ -704,9 +734,9 @@ def save_all_emojis(emojis: list[dict]):
     with get_connection(DB_PATH) as conn:
         for emoji in emojis:
             _insert_emoji(conn, emoji)
-        rows = conn.execute("SELECT emoji_id FROM emoji WHERE deleted_at IS NULL").fetchall()
+        rows = conn.execute("SELECT emoji_id FROM emoji WHERE in_guild = 1").fetchall()
         conn.executemany(
-            "UPDATE emoji SET deleted_at = ? WHERE emoji_id = ?",
+            "UPDATE emoji SET in_guild = 0, deleted_at = ? WHERE emoji_id = ?",
             [(int(time.time()), row["emoji_id"]) for row in rows if row["emoji_id"] not in emoji_ids]
         )
 

@@ -162,13 +162,13 @@ class ArchiveCog(MyCog):
                 guild_db.mark_deleted([int(message_id) for message_id in data['ids']])
 
             case "MESSAGE_REACTION_ADD":
-                guild_db.change_reactions(int(data['message_id']), int(data['user_id']), guild_db.get_emoji_key(data['emoji']), 1)
+                guild_db.change_reactions(int(data['message_id']), int(data['user_id']), data['emoji'], 1)
 
             case "MESSAGE_REACTION_REMOVE":
-                guild_db.change_reactions(int(data['message_id']), int(data['user_id']), guild_db.get_emoji_key(data['emoji']), -1)
+                guild_db.change_reactions(int(data['message_id']), int(data['user_id']), data['emoji'], -1)
 
             case "MESSAGE_REACTION_REMOVE_EMOJI":
-                guild_db.change_reactions(int(data['message_id']), None, guild_db.get_emoji_key(data['emoji']), None)
+                guild_db.change_reactions(int(data['message_id']), None, data['emoji'], None)
 
             case "MESSAGE_REACTION_REMOVE_ALL":
                 guild_db.change_reactions(int(data['message_id']), None, None, None)

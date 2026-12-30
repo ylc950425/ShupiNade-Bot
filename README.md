@@ -384,14 +384,14 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL）、`raw` |
 | `member_role` | 誰有哪個身份組，每人的每個身份組一筆，離開的人保留離開前的身份組 | `user_id`、`role_id` |
 | `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`scanned_message_id`（掃描到哪一則，還沒掃過是 0）、`deleted_at`（沒有被刪除是 NULL）、`raw`。頻道被刪除時，裡面的討論串會一起標上，訊息不會 |
-| `emoji` | 自訂表符，每個一筆，含已刪除的 | `emoji_id`、`name`、`animated`（動態的是 1）、`user_id`（誰上傳的，不知道是 NULL）、`deleted_at`、`raw` |
+| `emoji` | 自訂表符，每個一筆，含已刪除的，以及反應裡用到的別的伺服器的表符 | `emoji_id`、`name`、`animated`（動態的是 1，不確定是 NULL）、`in_guild`（現在還在這個伺服器是 1；別的伺服器的，或掃描前就從這個伺服器刪除的，都是 0 而且沒有 `deleted_at`）、`user_id`（誰上傳的，不知道是 NULL）、`deleted_at`、`raw` |
 | `sticker` | 貼圖，每個一筆，含已刪除的 | `sticker_id`、`name`、`user_id`（誰上傳的，不知道是 NULL）、`deleted_at`、`raw` |
 | `invite` | 邀請連結，每個一筆，含已失效的。掃描前就失效的抓不到 | `code`（連結最後面的代碼）、`user_id`（誰建立的，不知道是 NULL）、`channel_id`、`created_at`、`expires_at`（到期時間，永久是 NULL）、`max_uses`（最大使用次數，不限是 0）、`deleted_at`（被刪除或失效的時間）、`raw`。Bot 沒有「管理伺服器」的權限時，掃描抓到的 `created_at` 和 `max_uses` 是 NULL |
 | `ban` | 封鎖，被封鎖過的人每人一筆 | `user_id`、`reason`、`banned_at`（封鎖時間，掃描前就被封鎖的是 NULL）、`unbanned_at`（解除時間，還在封鎖中是 NULL）、`raw` |
 | `audit_log` | 審核日誌，每個動作一筆。Discord 只保留 45 天，這裡會一直留著 | `entry_id`、`user_id`（誰做的）、`target_id`（對誰或哪個頻道、身份組等做的）、`action_type`（Discord 的動作編號，22 是封鎖成員）、`created_at`、`reason`、`raw` |
 | `change_log` | 變更紀錄，訊息、成員、身份組、頻道、表符、貼圖的資料有變時，每個項目一筆 | `id`、`kind`（哪一種，和資料表同名，例如 `member`）、`item_id`（訊息、成員、頻道等的 ID）、`field`（哪個項目）、`before`（變更前）、`after`（變更後）、`changed_at` |
 
-> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時的變動，時間記的是下次掃描發現的時間；離線時改了好幾次的，只會記到最後的結果。訊息只會比對上次掃描之後的，離線時的編輯和刪除會補上，反應只更新數量，不知道是誰按的；更早的訊息不會重新比對。離線時被刪除的討論串不會標上 `deleted_at`，除非所在的頻道也被刪除。
+> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時的變動，時間記的是下次掃描發現的時間，只有訊息的編輯是 Discord 給的編輯時間；離線時改了好幾次的，只會記到最後的結果。訊息只會比對上次掃描之後的，離線時的編輯和刪除會補上，反應只更新數量，不知道是誰按的；更早的訊息不會重新比對。離線時被刪除的討論串不會標上 `deleted_at`，除非所在的頻道也被刪除。
 
 `change_log` 的 `field`：
 
