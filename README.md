@@ -88,6 +88,7 @@
 
 ### 訊息歸檔 (`archive.py`)
 - **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。編輯過的訊息會保留每個舊版本；被刪除的訊息只記下刪除時間，內容會留著。私訊不歸檔
+- **成員和身份組**：成員加入、離開、改名稱或暱稱、身份組有變動時，當下就更新 `data/guild.db`。離開的成員和被刪除的身份組會留著紀錄；原本就在伺服器裡的成員，要掃描過一次才會有資料
 - **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的），同時存下成員、身份組、表符、貼圖、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃；Bot 離線期間漏掉的訊息，也是再執行一次就會補上
 - **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`
@@ -376,9 +377,11 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `message_raw` | Discord 給的整包原始資料，貼圖、提及、投票、轉傳內容等都在裡面 | `message_id`、`raw`（用 zlib 壓縮的 JSON） |
 | `message_edit` | 訊息被編輯前的版本，每編輯一次一筆 | `id`、`message_id`、`replaced_at`（被新版本取代的時間）、`content`、`raw` |
 | `attachment` | 附件，每個一筆 | `message_id`、`attachment_id`、`name`、`size`（位元組）、`content_type`、`saved`（下載後的路徑，沒有下載是 NULL） |
-| `author` | 發言過的人，含已離開伺服器的 | `user_id`、`name`、`display_name`、`is_bot`、`last_sent_at`（最後發言時間） |
+| `member` | 成員，每人一筆，含已離開但發言過的人和 webhook | `user_id`、`name`（帳號名稱）、`display_name`（帳號的顯示名稱）、`nick`（在這個伺服器的暱稱）、`is_bot`、`in_guild`（現在還在伺服器是 1）、`joined_at`（加入時間）、`left_at`（離開時間，不知道是 NULL）、`last_sent_at`（最後發言時間，沒有發言過是 NULL） |
+| `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL） |
+| `member_role` | 誰有哪個身份組，每人的每個身份組一筆，離開的人保留離開前的身份組 | `user_id`、`role_id` |
 | `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`last_message_id`（掃描到哪一則）、`finished_at`（掃完的時間）、`error`（上次掃描失敗的原因） |
-| `guild_data` | 訊息以外的伺服器資料，掃描時更新 | `kind`（`member`、`role`、`emoji`、`sticker`、`ban`、`audit_log`、`channel`）、`item_id`、`saved_at`、`data`（原始資料，JSON） |
+| `guild_data` | 訊息以外的伺服器資料，掃描時更新；頻道、成員、身份組有變動時也會更新 | `kind`（`member`、`role`、`emoji`、`sticker`、`ban`、`audit_log`、`channel`）、`item_id`、`saved_at`、`data`（原始資料，JSON） |
 
 ---
 

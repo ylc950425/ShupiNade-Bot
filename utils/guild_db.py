@@ -83,15 +83,42 @@ def init_db() -> bool:
                 )
                 """
             )
-            # 發言過的人：保留最後一次發言時的名稱，離開伺服器的人也查得到
+            # 成員：現在在伺服器的人，加上已經離開但發言過的人、webhook，每人一筆
+            # in_guild 是現在還在不在伺服器；不知道的時間、沒有發言過都是 NULL
             conn.execute(
                 """
-                CREATE TABLE author (
+                CREATE TABLE member (
                     user_id      INTEGER PRIMARY KEY,
                     name         TEXT    NOT NULL,
                     display_name TEXT,
+                    nick         TEXT,
                     is_bot       INTEGER NOT NULL,
-                    last_sent_at INTEGER NOT NULL
+                    in_guild     INTEGER NOT NULL,
+                    joined_at    INTEGER,
+                    left_at      INTEGER,
+                    last_sent_at INTEGER
+                )
+                """
+            )
+            # 身份組：被刪除的只會填上 deleted_at，名稱會留著
+            conn.execute(
+                """
+                CREATE TABLE role (
+                    role_id    INTEGER PRIMARY KEY,
+                    name       TEXT    NOT NULL,
+                    color      INTEGER NOT NULL,
+                    position   INTEGER NOT NULL,
+                    deleted_at INTEGER
+                )
+                """
+            )
+            # 誰有哪個身份組：每人的每個身份組一筆。離開伺服器的人保留離開前的身份組
+            conn.execute(
+                """
+                CREATE TABLE member_role (
+                    user_id INTEGER NOT NULL,
+                    role_id INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, role_id)
                 )
                 """
             )
@@ -163,9 +190,9 @@ def _get_attachments(message: dict) -> list[dict]:
     return attachments
 
 
-def _get_edited_at(message: dict) -> int | None:
-    edited = message.get("edited_timestamp")
-    return int(t.datetime.fromisoformat(edited).timestamp()) if edited else None
+def _get_timestamp(iso_time: str | None) -> int | None:
+    """Discord 的時間字串換成 Unix 時間(秒)，沒有就是 None"""
+    return int(t.datetime.fromisoformat(iso_time).timestamp()) if iso_time else None
 
 
 def _insert_attachments(conn, message: dict):
@@ -189,7 +216,7 @@ def _insert_message(conn, message: dict) -> bool:
     cursor = conn.execute(
         "INSERT INTO message (message_id, channel_id, user_id, is_bot, type, sent_at, edited_at, reply_to, content, reactions) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (message_id) DO NOTHING",
-        (message_id, int(message["channel_id"]), int(author["id"]), is_bot, message["type"], sent_at, _get_edited_at(message),
+        (message_id, int(message["channel_id"]), int(author["id"]), is_bot, message["type"], sent_at, _get_timestamp(message.get("edited_timestamp")),
          int(reply_to) if reply_to else None, message["content"], _to_json(reactions) if reactions else None)
     )
     if cursor.rowcount == 0:
@@ -197,12 +224,18 @@ def _insert_message(conn, message: dict) -> bool:
 
     conn.execute("INSERT INTO message_raw (message_id, raw) VALUES (?, ?)", (message_id, _pack(message)))
     _insert_attachments(conn, message)
+    # 還不知道這個人在不在伺服器，新增時先當成不在
     conn.execute(
-        "INSERT INTO author (user_id, name, display_name, is_bot, last_sent_at) VALUES (?, ?, ?, ?, ?) "
+        "INSERT INTO member (user_id, name, display_name, is_bot, in_guild, last_sent_at) VALUES (?, ?, ?, ?, 0, ?) "
         "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, last_sent_at = excluded.last_sent_at "
-        "WHERE excluded.last_sent_at >= last_sent_at",
+        "WHERE last_sent_at IS NULL OR excluded.last_sent_at >= last_sent_at",
         (int(author["id"]), author["username"], author.get("global_name"), is_bot, sent_at)
     )
+    # 即時收到的訊息會附上發言者的成員資料：漏掉他加入的通知時(例如 bot 離線)，從這裡補上
+    if message.get("member"):
+        in_guild = conn.execute("SELECT in_guild FROM member WHERE user_id = ?", (int(author["id"]),)).fetchone()[0]
+        if not in_guild:
+            _insert_member(conn, {**message["member"], "user": author})
     return True
 
 
@@ -244,7 +277,7 @@ def edit_message(message: dict):
 
         conn.execute(
             "UPDATE message SET content = ?, edited_at = ? WHERE message_id = ?",
-            (message["content"], _get_edited_at(message), message_id)
+            (message["content"], _get_timestamp(message.get("edited_timestamp")), message_id)
         )
         conn.execute("UPDATE message_raw SET raw = ? WHERE message_id = ?", (_pack(message), message_id))
         _insert_attachments(conn, message)
@@ -294,22 +327,113 @@ def set_attachment_saved(message_id: int, attachment_id: int, path: str):
 
 
 # ---------------------------------------------------------------------------
+# 成員、身份組
+# ---------------------------------------------------------------------------
+
+def _insert_member(conn, member: dict):
+    """新增或更新一位現在在伺服器的成員，和他有的身份組"""
+    user = member["user"]
+    user_id = int(user["id"])
+    conn.execute(
+        "INSERT INTO member (user_id, name, display_name, nick, is_bot, in_guild, joined_at) VALUES (?, ?, ?, ?, ?, 1, ?) "
+        "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, nick = excluded.nick, "
+        "in_guild = 1, joined_at = excluded.joined_at, left_at = NULL",
+        (user_id, user["username"], user.get("global_name"), member.get("nick"), bool(user.get("bot")), _get_timestamp(member.get("joined_at")))
+    )
+    conn.execute("DELETE FROM member_role WHERE user_id = ?", (user_id,))
+    conn.executemany("INSERT INTO member_role (user_id, role_id) VALUES (?, ?)", [(user_id, int(role_id)) for role_id in member["roles"]])
+
+
+def save_member(member: dict):
+    """儲存一位剛加入或資料有變動的成員"""
+    user_id = int(member["user"]["id"])
+    with get_connection(DB_PATH) as conn:
+        # 變動的通知裡沒有的項目代表沒有變，沿用之前存的
+        old = conn.execute("SELECT data FROM guild_data WHERE kind = 'member' AND item_id = ?", (user_id,)).fetchone()
+        if old:
+            member = {**json.loads(old["data"]), **member}
+        _insert_guild_data(conn, "member", {user_id: member})
+        _insert_member(conn, member)
+
+
+def save_all_members(members: dict[int, dict]):
+    """儲存伺服器目前的全部成員，不在裡面的人都記成已經離開。members: {使用者ID: 原始資料}"""
+    with get_connection(DB_PATH) as conn:
+        _insert_guild_data(conn, "member", members)
+        # 離開的時間不知道，left_at 不填
+        conn.execute("UPDATE member SET in_guild = 0")
+        for member in members.values():
+            _insert_member(conn, member)
+
+
+def mark_member_left(user: dict):
+    """成員離開伺服器：記下離開的時間，其他資料不刪"""
+    with get_connection(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO member (user_id, name, display_name, is_bot, in_guild, left_at) VALUES (?, ?, ?, ?, 0, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET in_guild = 0, left_at = excluded.left_at",
+            (int(user["id"]), user["username"], user.get("global_name"), bool(user.get("bot")), int(time.time()))
+        )
+
+
+def _insert_role(conn, role: dict):
+    conn.execute(
+        "INSERT INTO role (role_id, name, color, position) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (role_id) DO UPDATE SET name = excluded.name, color = excluded.color, position = excluded.position, deleted_at = NULL",
+        (int(role["id"]), role["name"], role["color"], role["position"])
+    )
+
+
+def _mark_roles_deleted(conn, role_ids: list[int]):
+    conn.executemany(
+        "UPDATE role SET deleted_at = ? WHERE role_id = ? AND deleted_at IS NULL", [(int(time.time()), role_id) for role_id in role_ids]
+    )
+    conn.executemany("DELETE FROM member_role WHERE role_id = ?", [(role_id,) for role_id in role_ids])
+
+
+def save_role(role: dict):
+    """儲存一個剛建立或有變動的身份組"""
+    with get_connection(DB_PATH) as conn:
+        _insert_guild_data(conn, "role", {int(role["id"]): role})
+        _insert_role(conn, role)
+
+
+def save_all_roles(roles: dict[int, dict]):
+    """儲存伺服器目前的全部身份組，不在裡面的都記成已經刪除(刪除時間是這次發現的時間)。roles: {身份組ID: 原始資料}"""
+    with get_connection(DB_PATH) as conn:
+        _insert_guild_data(conn, "role", roles)
+        for role in roles.values():
+            _insert_role(conn, role)
+        _mark_roles_deleted(conn, [row["role_id"] for row in conn.execute("SELECT role_id FROM role").fetchall() if row["role_id"] not in roles])
+
+
+def mark_role_deleted(role_id: int):
+    """身份組被刪除：記下刪除的時間，並拿掉大家的這個身份組"""
+    with get_connection(DB_PATH) as conn:
+        _mark_roles_deleted(conn, [role_id])
+
+
+# ---------------------------------------------------------------------------
 # 頻道、訊息以外的伺服器資料
 # ---------------------------------------------------------------------------
+
+def _insert_guild_data(conn, kind: str, items: dict[int, dict]):
+    conn.executemany(
+        "INSERT OR REPLACE INTO guild_data (kind, item_id, saved_at, data) VALUES (?, ?, ?, ?)",
+        [(kind, item_id, int(time.time()), _to_json(data)) for item_id, data in items.items()]
+    )
+
 
 def save_guild_data(kind: str, items: dict[int, dict]):
     """儲存訊息以外的伺服器資料，items: {ID: 原始資料}。已經有的會更新，這次沒出現的會留著"""
     with get_connection(DB_PATH) as conn:
-        conn.executemany(
-            "INSERT OR REPLACE INTO guild_data (kind, item_id, saved_at, data) VALUES (?, ?, ?, ?)",
-            [(kind, item_id, int(time.time()), _to_json(data)) for item_id, data in items.items()]
-        )
+        _insert_guild_data(conn, kind, items)
 
 
 def save_channels(channels: list[dict]):
     """儲存頻道和討論串，已經有的只更新名稱等資料，不會動到掃描進度"""
-    save_guild_data("channel", {int(channel["id"]): channel for channel in channels})
     with get_connection(DB_PATH) as conn:
+        _insert_guild_data(conn, "channel", {int(channel["id"]): channel for channel in channels})
         conn.executemany(
             "INSERT INTO channel (channel_id, name, type, parent_id, last_message_id) VALUES (?, ?, ?, ?, 0) "
             "ON CONFLICT (channel_id) DO UPDATE SET name = excluded.name, type = excluded.type, parent_id = excluded.parent_id",

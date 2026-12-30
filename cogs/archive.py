@@ -5,6 +5,7 @@ import utils.functions as func
 import utils.game_db as game_db
 import utils.guild_db as guild_db
 from collections import Counter
+from functools import partial
 import asyncio
 import datetime as t
 import json
@@ -18,7 +19,7 @@ settings = func.read_json("settings")
 GUILD_ID = settings['id']['guild']
 
 # 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
-ARCHIVE_EVENT = re.compile(r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE))"')
+ARCHIVE_EVENT = re.compile(r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE)|GUILD_(MEMBER|ROLE)_[A-Z]+)"')
 
 # 有訊息的頻道類型：文字、語音、公告、舞台
 MESSAGE_CHANNEL_TYPES = {0, 2, 5, 13}
@@ -95,14 +96,14 @@ class ArchiveCog(MyCog):
 
     @commands.Cog.listener()
     async def on_socket_raw_receive(self, msg: str):
-        """收到 Discord 的原始資料時，把訊息相關的存起來(MyBot 要開啟 enable_debug_events 才會觸發)"""
+        """收到 Discord 的原始資料時，把訊息、頻道、成員、身份組的變動存起來(MyBot 要開啟 enable_debug_events 才會觸發)"""
         if not ARCHIVE_EVENT.search(msg):
             return
 
         try:
             payload = json.loads(msg)
             data = payload['d']
-            # 只歸檔這個伺服器的訊息(私訊不歸檔)
+            # 只歸檔這個伺服器的資料(私訊不歸檔)
             if int(data.get('guild_id') or 0) == GUILD_ID:
                 self.save_event(payload['t'], data)
         except Exception as e:
@@ -142,6 +143,18 @@ class ArchiveCog(MyCog):
 
             case "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE":
                 guild_db.save_channels([data])
+
+            case "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE":
+                guild_db.save_member(data)
+
+            case "GUILD_MEMBER_REMOVE":
+                guild_db.mark_member_left(data['user'])
+
+            case "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE":
+                guild_db.save_role(data['role'])
+
+            case "GUILD_ROLE_DELETE":
+                guild_db.mark_role_deleted(int(data['role_id']))
 
     async def download_attachments(self):
         """依序下載新訊息的附件"""
@@ -216,17 +229,18 @@ class ArchiveCog(MyCog):
         async def get_items(request):
             return {int(item['id']): item for item in await request(GUILD_ID)}
 
+        # 成員和身份組有自己的資料表，其他的只存整包原始資料
         missing = []
-        for kind, name, get_data in (
-            ("member", "成員", get_members),
-            ("role", "身份組", lambda: get_items(http.get_roles)),
-            ("emoji", "表符", lambda: get_items(http.get_all_custom_emojis)),
-            ("sticker", "貼圖", lambda: get_items(http.get_all_guild_stickers)),
-            ("ban", "封鎖名單", get_bans),
-            ("audit_log", "審核日誌", get_audit_logs),
+        for name, get_data, save in (
+            ("成員", get_members, guild_db.save_all_members),
+            ("身份組", lambda: get_items(http.get_roles), guild_db.save_all_roles),
+            ("表符", lambda: get_items(http.get_all_custom_emojis), partial(guild_db.save_guild_data, "emoji")),
+            ("貼圖", lambda: get_items(http.get_all_guild_stickers), partial(guild_db.save_guild_data, "sticker")),
+            ("封鎖名單", get_bans, partial(guild_db.save_guild_data, "ban")),
+            ("審核日誌", get_audit_logs, partial(guild_db.save_guild_data, "audit_log")),
         ):
             try:
-                guild_db.save_guild_data(kind, await get_data())
+                save(await get_data())
             except discord.Forbidden:
                 missing.append(name)
         return missing
