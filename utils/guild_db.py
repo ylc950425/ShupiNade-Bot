@@ -8,6 +8,7 @@
 """
 import datetime as t
 import json
+import sqlite3
 import time
 import zlib
 
@@ -52,6 +53,14 @@ def init_db() -> bool:
 
     回傳: 這次有沒有新建資料表
     """
+    # WAL 模式：讀取和寫入可以同時進行，統計大量訊息時才不會卡住存新訊息
+    # 這個設定會記在檔案裡，之後開啟的連線都適用；不能在交易裡面設定，所以不用 get_connection()
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+    finally:
+        conn.close()
+
     with get_connection(DB_PATH) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
 
@@ -356,6 +365,12 @@ def _insert_attachments(conn, message: dict):
     )
 
 
+def _get_reactions(message: dict) -> str | None:
+    """各表符的數量，存進 reactions 的 JSON，沒有反應是 None"""
+    reactions = {get_emoji_key(reaction["emoji"]): reaction["count"] for reaction in message.get("reactions", [])}
+    return _to_json(reactions) if reactions else None
+
+
 def _insert_message(conn, message: dict) -> bool:
     """新增一則訊息，已經存過的不會動。回傳: 有沒有新增"""
     message_id = int(message["id"])
@@ -364,13 +379,12 @@ def _insert_message(conn, message: dict) -> bool:
     is_bot = bool(author.get("bot") or message.get("webhook_id"))
     sent_at = get_id_time(message_id)
     reply_to = (message.get("message_reference") or {}).get("message_id") if message["type"] == REPLY_TYPE else None
-    reactions = {get_emoji_key(r["emoji"]): r["count"] for r in message.get("reactions", [])}
 
     cursor = conn.execute(
         "INSERT INTO message (message_id, channel_id, user_id, is_bot, type, sent_at, edited_at, reply_to, content, reactions) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (message_id) DO NOTHING",
         (message_id, int(message["channel_id"]), int(author["id"]), is_bot, message["type"], sent_at, _get_timestamp(message.get("edited_timestamp")),
-         int(reply_to) if reply_to else None, message["content"], _to_json(reactions) if reactions else None)
+         int(reply_to) if reply_to else None, message["content"], _get_reactions(message))
     )
     if cursor.rowcount == 0:
         return False
@@ -397,44 +411,84 @@ def save_message(message: dict):
         _insert_message(conn, message)
 
 
-def save_scanned_messages(channel_id: int, messages: list[dict], scanned_message_id: int) -> int:
-    """儲存掃描到的一批訊息，並記下這個頻道掃到哪一則
+def get_message_ids(channel_id: int, after: int) -> list[int]:
+    """這個頻道在 after 之後的訊息裡，存過而且沒有被刪除的，由舊到新
 
-    寫在同一筆交易內，中斷時不會發生「記成掃過了，訊息卻沒存到」。回傳: 新增了幾則
+    不包含 1 分鐘內剛發的，Discord 的清單可能還沒有這些訊息，會被誤認成已經刪除
     """
     with get_connection(DB_PATH) as conn:
-        added = sum(_insert_message(conn, message) for message in messages)
+        rows = conn.execute(
+            "SELECT message_id FROM message WHERE channel_id = ? AND message_id > ? AND sent_at < ? AND deleted_at IS NULL ORDER BY message_id",
+            (channel_id, after, int(time.time()) - 60)
+        )
+        return [row["message_id"] for row in rows]
+
+
+def save_scanned_messages(channel_id: int, messages: list[dict], deleted_ids: list[int], scanned_message_id: int) -> int:
+    """儲存掃描到的一批訊息，並記下這個頻道掃到哪一則
+
+    messages: 已經存過的，會補上 bot 離線時的編輯和反應數量
+    deleted_ids: 存過但這次沒有掃到的，代表在 bot 離線時被刪除了
+    寫在同一筆交易內，中斷時不會發生「記成掃過了，訊息卻沒存到」。回傳: 新增了幾則
+    """
+    added = 0
+    with get_connection(DB_PATH) as conn:
+        for message in messages:
+            if _insert_message(conn, message):
+                added += 1
+            else:
+                _update_message(conn, message)
+        _mark_deleted(conn, deleted_ids)
         conn.execute("UPDATE channel SET scanned_message_id = ? WHERE channel_id = ?", (scanned_message_id, channel_id))
     return added
 
 
+def _edit_message(conn, message: dict):
+    message_id = int(message["id"])
+    old = conn.execute("SELECT raw FROM message_raw WHERE message_id = ?", (message_id,)).fetchone()
+    if old is None:
+        _insert_message(conn, message)
+        return
+
+    changes = _compare(_get_message_fields(_unpack(old["raw"])), _get_message_fields(message))
+    _log_changes(conn, "message", message_id, changes)
+    conn.execute(
+        "UPDATE message SET content = ?, edited_at = ? WHERE message_id = ?",
+        (message["content"], _get_timestamp(message.get("edited_timestamp")), message_id)
+    )
+    conn.execute("UPDATE message_raw SET raw = ? WHERE message_id = ?", (_pack(message), message_id))
+    _insert_attachments(conn, message)
+
+
 def edit_message(message: dict):
     """訊息有更新：內容或附件變了就記進 change_log，只是補上連結預覽等則不記"""
-    message_id = int(message["id"])
-
     with get_connection(DB_PATH) as conn:
-        old = conn.execute("SELECT raw FROM message_raw WHERE message_id = ?", (message_id,)).fetchone()
-        if old is None:
-            _insert_message(conn, message)
-            return
+        _edit_message(conn, message)
 
-        changes = _compare(_get_message_fields(_unpack(old["raw"])), _get_message_fields(message))
-        _log_changes(conn, "message", message_id, changes)
-        conn.execute(
-            "UPDATE message SET content = ?, edited_at = ? WHERE message_id = ?",
-            (message["content"], _get_timestamp(message.get("edited_timestamp")), message_id)
-        )
-        conn.execute("UPDATE message_raw SET raw = ? WHERE message_id = ?", (_pack(message), message_id))
-        _insert_attachments(conn, message)
+
+def _update_message(conn, message: dict):
+    """掃描到已經存過的訊息：和存的不一樣的話，就是 bot 離線時有變動"""
+    message_id = int(message["id"])
+    old = conn.execute("SELECT content, edited_at, reactions FROM message WHERE message_id = ?", (message_id,)).fetchone()
+
+    if (old["content"], old["edited_at"]) != (message["content"], _get_timestamp(message.get("edited_timestamp"))):
+        _edit_message(conn, message)
+    # 只知道數量，不知道是誰按的，所以 reaction 不會有紀錄
+    if old["reactions"] != _get_reactions(message):
+        conn.execute("UPDATE message SET reactions = ? WHERE message_id = ?", (_get_reactions(message), message_id))
+
+
+def _mark_deleted(conn, message_ids: list[int]):
+    conn.executemany(
+        "UPDATE message SET deleted_at = ? WHERE message_id = ? AND deleted_at IS NULL",
+        [(int(time.time()), message_id) for message_id in message_ids]
+    )
 
 
 def mark_deleted(message_ids: list[int]):
     """訊息被刪除：只記下刪除時間，內容不刪"""
     with get_connection(DB_PATH) as conn:
-        conn.executemany(
-            "UPDATE message SET deleted_at = ? WHERE message_id = ? AND deleted_at IS NULL",
-            [(int(time.time()), message_id) for message_id in message_ids]
-        )
+        _mark_deleted(conn, message_ids)
 
 
 def change_reactions(message_id: int, user_id: int | None, emoji_key: str | None, change: int | None):
@@ -550,13 +604,17 @@ def save_all_members(members: list[dict]):
 
 def mark_member_left(user: dict):
     """成員離開伺服器：記下離開的時間，其他資料不刪"""
+    user_id = int(user["id"])
     with get_connection(DB_PATH) as conn:
+        old = conn.execute("SELECT in_guild, raw FROM member WHERE user_id = ?", (user_id,)).fetchone()
         conn.execute(
             "INSERT INTO member (user_id, name, display_name, is_bot, in_guild, left_at) VALUES (?, ?, ?, ?, 0, ?) "
             "ON CONFLICT (user_id) DO UPDATE SET in_guild = 0, left_at = excluded.left_at",
-            (int(user["id"]), user["username"], user.get("global_name"), bool(user.get("bot")), int(time.time()))
+            (user_id, user["username"], user.get("global_name"), bool(user.get("bot")), int(time.time()))
         )
-        _log_changes(conn, "member", int(user["id"]), [("in_guild", 1, 0)])
+        # 掃描時已經發現他離開的話，變更紀錄不重複記。沒有成員資料的人，之前不確定在不在伺服器，照常記
+        if old is None or old["in_guild"] or not old["raw"]:
+            _log_changes(conn, "member", user_id, [("in_guild", 1, 0)])
 
 
 def _insert_role(conn, role: dict):

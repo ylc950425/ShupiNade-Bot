@@ -4,8 +4,9 @@ from utils.classes import MyBot, MyCog, print_error
 import utils.functions as func
 import utils.game_db as game_db
 import utils.guild_db as guild_db
-from collections import Counter
+from collections import Counter, deque
 import asyncio
+import contextlib
 import datetime as t
 import json
 import os
@@ -61,6 +62,8 @@ class ArchiveCog(MyCog):
         self.finished_count = 0
         self.scan_errors: list[tuple[str, str]] = []
         self.thread_errors: list[str] = []
+        # 掃描時還沒處理的即時通知：(事件, 資料)，不用排隊時是 None
+        self.held_events: list[tuple[str, dict]] | None = None
         self.attachment_total = 0
         self.limit_reported = False
         self.last_report_time: float | None = None
@@ -109,9 +112,29 @@ class ArchiveCog(MyCog):
             data = payload['d']
             # 只歸檔這個伺服器的資料(私訊不歸檔)，後台頻道的訊息不歸檔
             if int(data.get('guild_id') or 0) == GUILD_ID and not (payload['t'].startswith("MESSAGE_") and self.is_panel(int(data['channel_id']))):
-                self.save_event(payload['t'], data)
+                if self.held_events is None:
+                    self.save_event(payload['t'], data)
+                else:
+                    self.held_events.append((payload['t'], data))
         except Exception as e:
             await self.report_live_error(e)
+
+    @contextlib.contextmanager
+    def hold_events(self):
+        """掃描時，從開始抓資料到存好為止，收到的即時通知先排隊，存好後再依序處理
+
+        即時通知比抓到的資料新，先處理的話會被抓到的舊資料蓋掉，例如剛離開的人又變成還在伺服器
+        """
+        self.held_events = []
+        try:
+            yield
+        finally:
+            events, self.held_events = self.held_events, None
+            for event, data in events:
+                try:
+                    self.save_event(event, data)
+                except Exception as e:
+                    asyncio.create_task(self.report_live_error(e))
 
     def is_panel(self, channel_id: int):
         """是不是後台頻道，或後台頻道裡的討論串"""
@@ -239,32 +262,39 @@ class ArchiveCog(MyCog):
         http = self.bot.http
 
         async def save_members():
-            members, after = [], 0
-            while page := await http.get_members(GUILD_ID, 1000, after):
-                members += page
-                after = max(int(member['user']['id']) for member in page)
-            guild_db.save_all_members(members)
+            with self.hold_events():
+                members, after = [], 0
+                while page := await http.get_members(GUILD_ID, 1000, after):
+                    members += page
+                    after = max(int(member['user']['id']) for member in page)
+                guild_db.save_all_members(members)
 
         async def save_roles():
-            guild_db.save_all_roles(await http.get_roles(GUILD_ID))
+            with self.hold_events():
+                guild_db.save_all_roles(await http.get_roles(GUILD_ID))
 
         async def save_emojis():
-            guild_db.save_all_emojis(await http.get_all_custom_emojis(GUILD_ID))
+            with self.hold_events():
+                guild_db.save_all_emojis(await http.get_all_custom_emojis(GUILD_ID))
 
         async def save_stickers():
-            guild_db.save_all_stickers(await http.get_all_guild_stickers(GUILD_ID))
+            with self.hold_events():
+                guild_db.save_all_stickers(await http.get_all_guild_stickers(GUILD_ID))
 
         async def save_invites():
-            guild_db.save_all_invites(await http.invites_from(GUILD_ID))
+            with self.hold_events():
+                guild_db.save_all_invites(await http.invites_from(GUILD_ID))
 
         async def save_bans():
-            bans, after = [], 0
-            while page := await http.get_bans(GUILD_ID, 1000, after=after):
-                bans += page
-                after = max(int(ban['user']['id']) for ban in page)
-            guild_db.save_all_bans(bans)
+            with self.hold_events():
+                bans, after = [], 0
+                while page := await http.get_bans(GUILD_ID, 1000, after=after):
+                    bans += page
+                    after = max(int(ban['user']['id']) for ban in page)
+                guild_db.save_all_bans(bans)
 
         async def save_audit_logs():
+            # 審核日誌只會新增，不會蓋掉即時存的，不用排隊
             # 筆數可能很多，抓一頁存一頁，不全部放在記憶體
             before = None
             while page := (await http.get_audit_logs(GUILD_ID, 100, before=before))['audit_log_entries']:
@@ -307,12 +337,13 @@ class ArchiveCog(MyCog):
 
     async def get_scan_targets(self):
         """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道記在 scan_errors"""
-        channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
-        active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
-        guild_db.save_channels(channels + active_threads)
-        # 抓到的清單沒有 bot 看不到的頻道，要加上 bot 記得的頻道(包含看不到的)，才知道哪些真的被刪除
-        channel_ids = {int(channel['id']) for channel in channels}
-        guild_db.mark_missing_channels_deleted(channel_ids | {channel.id for channel in self.guild.channels})
+        with self.hold_events():
+            channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
+            active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
+            guild_db.save_channels(channels + active_threads)
+            # 抓到的清單沒有 bot 看不到的頻道，要加上 bot 記得的頻道(包含看不到的)，才知道哪些真的被刪除
+            channel_ids = {int(channel['id']) for channel in channels}
+            guild_db.mark_missing_channels_deleted(channel_ids | {channel.id for channel in self.guild.channels})
 
         # bot 看不到的頻道名稱會被 Discord 遮掉，改用提及的寫法，看得到的人就知道是哪個頻道
         for channel in self.guild.channels:
@@ -344,8 +375,9 @@ class ArchiveCog(MyCog):
             if channel['type'] in THREAD_PARENT_TYPES:
                 targets += [thread for thread in active_threads if int(thread['parent_id']) == channel_id]
                 try:
-                    archived = await self.get_archived_threads(channel_id, permissions.manage_threads)
-                    guild_db.save_channels(archived)
+                    with self.hold_events():
+                        archived = await self.get_archived_threads(channel_id, permissions.manage_threads)
+                        guild_db.save_channels(archived)
                     targets += archived
                 except Exception as e:
                     # 這個頻道的封存討論串抓不到時，其他頻道照常掃描
@@ -355,18 +387,35 @@ class ArchiveCog(MyCog):
         return targets
 
     async def scan_channel(self, channel: dict, scanned_message_id: int):
-        """從上次掃到的地方開始，由舊到新存下頻道的訊息。回傳: 新增了幾則"""
+        """從上次掃到的地方開始，由舊到新存下頻道的訊息，並比對這段期間即時存的有沒有被編輯或刪除。回傳: 新增了幾則"""
         channel_id = int(channel['id'])
         newest = channel.get('last_message_id')
+        if newest is not None and scanned_message_id >= int(newest):
+            return 0
+
+        # 上次掃描之後即時存的訊息，掃過之後沒有出現的就是被刪除了
+        stored_ids = deque(guild_db.get_message_ids(channel_id, scanned_message_id))
         added = scanned = 0
 
-        while newest is None or scanned_message_id < int(newest):
-            messages = await self.bot.http.logs_from(channel_id, 100, after=scanned_message_id)
+        while newest is None or scanned_message_id < int(newest) or stored_ids:
+            with self.hold_events():
+                messages = await self.bot.http.logs_from(channel_id, 100, after=scanned_message_id)
+                message_ids = {int(message['id']) for message in messages}
+                # 抓的途中有人按反應時，不確定抓到的數量有沒有算進去，重抓一次
+                if any(event.startswith("MESSAGE_REACTION_") and int(data['message_id']) in message_ids for event, data in self.held_events):
+                    continue
+
+                scanned_message_id = max(message_ids, default=scanned_message_id)
+                deleted_ids = []
+                # 沒有更多訊息時，剩下的全部都是被刪除的
+                while stored_ids and (not messages or stored_ids[0] <= scanned_message_id):
+                    message_id = stored_ids.popleft()
+                    if message_id not in message_ids:
+                        deleted_ids.append(message_id)
+                added += guild_db.save_scanned_messages(channel_id, messages, deleted_ids, scanned_message_id)
+
             if not messages:
                 break
-
-            scanned_message_id = max(int(message['id']) for message in messages)
-            added += guild_db.save_scanned_messages(channel_id, messages, scanned_message_id)
             scanned += len(messages)
             if scanned // 10000 > (scanned - len(messages)) // 10000:
                 func.time_print(f"訊息歸檔: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")

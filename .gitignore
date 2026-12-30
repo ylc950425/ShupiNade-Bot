@@ -3,6 +3,8 @@
 test.py
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 *.tmp
 bots/
 data/attachments/
