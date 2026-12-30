@@ -105,7 +105,7 @@ def init_db() -> bool:
                 """
             )
             # 成員：現在在伺服器的人，加上已經離開但發言過的人、webhook，每人一筆
-            # in_guild 是現在還在不在伺服器；不知道的時間、沒有發言過、沒有成員資料的人的 raw 都是 NULL
+            # in_guild 是現在還在不在伺服器；不知道的時間、沒有成員資料的人的 raw 都是 NULL
             conn.execute(
                 """
                 CREATE TABLE member (
@@ -117,7 +117,6 @@ def init_db() -> bool:
                     in_guild     INTEGER NOT NULL,
                     joined_at    INTEGER,
                     left_at      INTEGER,
-                    last_sent_at INTEGER,
                     raw          BLOB
                 )
                 """
@@ -361,10 +360,9 @@ def _insert_message(conn, message: dict) -> bool:
             _insert_member(conn, {**message["member"], "user": author})
     # 上面沒有新增的話，還不知道這個人在不在伺服器，先當成不在
     conn.execute(
-        "INSERT INTO member (user_id, name, display_name, is_bot, in_guild, last_sent_at) VALUES (?, ?, ?, ?, 0, ?) "
-        "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, last_sent_at = excluded.last_sent_at "
-        "WHERE last_sent_at IS NULL OR excluded.last_sent_at >= last_sent_at",
-        (int(author["id"]), author["username"], author.get("global_name"), is_bot, sent_at)
+        "INSERT INTO member (user_id, name, display_name, is_bot, in_guild) VALUES (?, ?, ?, ?, 0) "
+        "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name",
+        (int(author["id"]), author["username"], author.get("global_name"), is_bot)
     )
     return True
 
