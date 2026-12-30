@@ -102,24 +102,31 @@ class LogCog(MyCog):
             files = []
 
             if message:
-                if message.content:
-                    content = message.content
-                    if len(content) > 1024:
-                        content = content[:1022] + "……"
-                    embed.set_author(name=message.author, icon_url=message.author.display_avatar.url)
-                    embed.add_field(name="訊息", value=content, inline=False)
+                # 轉發的訊息本身是空的，轉發的文字、附檔、貼圖都在 message_snapshots 裡
+                for part in (message, *message.message_snapshots):
+                    is_forwarded = part is not message
 
-                if message.attachments:
-                    embed.add_field(name="附檔", value="", inline=False)
-                    for attachment in message.attachments:
-                        try:
-                            files.append(await attachment.to_file())
-                        except:
-                            continue
+                    if part.content or is_forwarded:
+                        content = part.content
+                        if len(content) > 1024:
+                            content = content[:1022] + "……"
+                        embed.set_author(name=message.author, icon_url=message.author.display_avatar.url)
+                        embed.add_field(name="轉發的訊息" if is_forwarded else "訊息", value=content, inline=False)
 
-                if message.stickers:
-                    embed.add_field(name="貼圖", value="", inline=False)
-                
+                    if part.attachments:
+                        embed.add_field(name="附檔", value="", inline=False)
+                        for attachment in part.attachments:
+                            # 超過 bot 能上傳的大小時，整則紀錄會送不出去，所以跳過
+                            if attachment.size > self.guild.filesize_limit:
+                                continue
+                            try:
+                                files.append(await attachment.to_file())
+                            except:
+                                continue
+
+                    if part.stickers:
+                        embed.add_field(name="貼圖", value="", inline=False)
+
                 embed.description = message.author.mention
                 
             else:
