@@ -78,6 +78,20 @@ def init_db() -> bool:
             conn.execute("CREATE INDEX message_channel_user ON message (channel_id, user_id)")
             # 訊息的整包原始資料(壓縮過的 JSON)，和 message 分開放，統計時才不用讀到這些
             conn.execute("CREATE TABLE message_raw (message_id INTEGER PRIMARY KEY, raw BLOB NOT NULL)")
+            # 誰按了哪個反應：每人在每則訊息按的每個表符一筆，emoji 的寫法和 message 的 reactions 一樣
+            # 收回或被移除的只會填上 removed_at；不知道什麼時候按的 added_at 是 NULL
+            conn.execute(
+                """
+                CREATE TABLE reaction (
+                    message_id INTEGER NOT NULL,
+                    user_id    INTEGER NOT NULL,
+                    emoji      TEXT    NOT NULL,
+                    added_at   INTEGER,
+                    removed_at INTEGER,
+                    PRIMARY KEY (message_id, user_id, emoji)
+                )
+                """
+            )
             # 附件：saved 是下載後的檔案路徑，還沒下載就是 NULL
             conn.execute(
                 """
@@ -407,12 +421,28 @@ def mark_deleted(message_ids: list[int]):
         )
 
 
-def change_reactions(message_id: int, emoji_key: str | None, change: int | None):
-    """更新訊息的反應數量
+def change_reactions(message_id: int, user_id: int | None, emoji_key: str | None, change: int | None):
+    """更新訊息的反應數量，和誰按了哪個反應
 
-    change: 增加或減少幾個；None 是整個移除。emoji_key 是 None 時移除所有表符
+    change: 1 是按了、-1 是收回；None 是整個移除，這時 user_id 是 None。emoji_key 是 None 時移除所有表符
     """
+    now = int(time.time())
+
     with get_connection(DB_PATH) as conn:
+        if change == 1:
+            conn.execute(
+                "INSERT INTO reaction (message_id, user_id, emoji, added_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (message_id, user_id, emoji) DO UPDATE SET added_at = excluded.added_at, removed_at = NULL",
+                (message_id, user_id, emoji_key, now)
+            )
+        else:
+            # user_id、emoji_key 是 None 時不限定
+            conn.execute(
+                "UPDATE reaction SET removed_at = ? "
+                "WHERE message_id = ? AND user_id = coalesce(?, user_id) AND emoji = coalesce(?, emoji) AND removed_at IS NULL",
+                (now, message_id, user_id, emoji_key)
+            )
+
         row = conn.execute("SELECT reactions FROM message WHERE message_id = ?", (message_id,)).fetchone()
         if row is None:
             return

@@ -87,7 +87,7 @@
 - **私訊轉發**：將用戶私訊內容（含附檔、貼圖）轉發至後台頻道，並自動回覆設定的訊息
 
 ### 訊息歸檔 (`archive.py`)
-- **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。訊息被編輯時，變更前後的內容和附件會記在 `change_log`；被刪除的訊息只記下刪除時間，內容會留著。私訊和後台頻道不歸檔
+- **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。訊息被編輯時，變更前後的內容和附件會記在 `change_log`；被刪除的訊息只記下刪除時間，內容會留著。誰按了、收回了哪個反應也會記錄。私訊和後台頻道不歸檔
 - **伺服器資料**：成員、身份組、頻道、表符、貼圖、封鎖、審核日誌有變動時，當下就更新 `data/guild.db`。前五種的資料變更前後的值，都會記在 `change_log`。離開的成員和被刪除的身份組、頻道、表符、貼圖會留著紀錄；原本就有的資料，要掃描過一次才會存進去
 - **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的，後台頻道除外），同時存下成員、身份組、表符、貼圖、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃；Bot 離線期間漏掉的訊息，也是再執行一次就會補上
@@ -375,6 +375,7 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 |--------|------|------|
 | `message` | 訊息，每則一筆 | `message_id`、`channel_id`（頻道或討論串）、`user_id`、`is_bot`（Bot 或 webhook 發的是 1）、`type`（Discord 的訊息類型編號，0 一般、19 回覆、7 加入伺服器等）、`sent_at`、`edited_at`、`deleted_at`（沒有被刪除是 NULL）、`reply_to`（回覆哪一則）、`content`、`reactions`（各表符的數量，JSON，自訂表符用 ID 表示） |
 | `message_raw` | Discord 給的整包原始資料，貼圖、提及、投票、轉傳內容等都在裡面 | `message_id`、`raw`（用 zlib 壓縮的 JSON） |
+| `reaction` | 誰按了哪個反應，每人在每則訊息按的每個表符一筆。開始歸檔後才按的才有 | `message_id`、`user_id`、`emoji`（自訂表符用 ID 表示）、`added_at`（按的時間）、`removed_at`（收回或被移除的時間，還在的是 NULL） |
 | `attachment` | 附件，每個一筆 | `message_id`、`attachment_id`、`name`、`size`（位元組）、`content_type`、`saved`（下載後的路徑，沒有下載是 NULL） |
 | `member` | 成員，每人一筆，含已離開但發言過的人和 webhook | `user_id`、`name`（帳號名稱）、`display_name`（帳號的顯示名稱）、`nick`（在這個伺服器的暱稱）、`is_bot`、`in_guild`（現在還在伺服器是 1）、`joined_at`（加入時間）、`left_at`（離開時間，不知道是 NULL）、`raw`（已經離開、沒有成員資料的人是 NULL） |
 | `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL）、`raw` |
@@ -386,7 +387,7 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `audit_log` | 審核日誌，每個動作一筆。Discord 只保留 45 天，這裡會一直留著 | `entry_id`、`user_id`（誰做的）、`target_id`（對誰或哪個頻道、身份組等做的）、`action_type`（Discord 的動作編號，22 是封鎖成員）、`created_at`、`reason`、`raw` |
 | `change_log` | 變更紀錄，訊息、成員、身份組、頻道、表符、貼圖的資料有變時，每個項目一筆 | `id`、`kind`（哪一種，和資料表同名，例如 `member`）、`item_id`（訊息、成員、頻道等的 ID）、`field`（哪個項目）、`before`（變更前）、`after`（變更後）、`changed_at` |
 
-> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時的變動，時間記的是下次掃描發現的時間；離線時改了好幾次的，只會記到最後的結果。訊息例外：掃描不會重新比對存過的訊息，離線時的編輯和刪除不會記到。離線時被刪除的討論串不會標上 `deleted_at`，除非所在的頻道也被刪除。
+> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時的變動，時間記的是下次掃描發現的時間；離線時改了好幾次的，只會記到最後的結果。訊息例外：掃描不會重新比對存過的訊息，離線時的編輯、刪除和反應不會記到。離線時被刪除的討論串不會標上 `deleted_at`，除非所在的頻道也被刪除。
 
 `change_log` 的 `field`：
 
