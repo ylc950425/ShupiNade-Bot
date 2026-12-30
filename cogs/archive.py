@@ -43,18 +43,6 @@ RETRY_DELAYS = (5, 15, 30, 60, 120)
 # bot 重啟時，這段時間內還沒下載到的附件會重新下載(附件的網址大約一天後失效)
 PENDING_ATTACHMENT_AGE = t.timedelta(days=1)
 
-# su 換掉的舊籤圖(圖片網址: 籤名)，只用來補登以前的求籤，補登完就可以刪掉
-OLD_OMIKUJI_URL = "https://cdn.discordapp.com/attachments/1316588997568499793"
-OLD_OMIKUJI = {
-    f"{OLD_OMIKUJI_URL}/1316591803368996864/1_daikichi.png": "1_daikichi",
-    f"{OLD_OMIKUJI_URL}/1316591803797078077/2_kichi.png": "2_kichi",
-    f"{OLD_OMIKUJI_URL}/1316591804094877696/3_chuukichi.png": "3_chuukichi",
-    f"{OLD_OMIKUJI_URL}/1316591809635418193/4_shoukichi.png": "4_shoukichi",
-    f"{OLD_OMIKUJI_URL}/1316591810092466227/5_suekichi.png": "5_matsukichi",
-    f"{OLD_OMIKUJI_URL}/1316591810432467055/6_kyou.png": "6_kyou",
-    f"{OLD_OMIKUJI_URL}/1316591803071205476/7_daikyou.png": "7_daikyou",
-}
-
 # 即時歸檔連續出錯時(例如磁碟滿了)，送到後台頻道的間隔(秒)，不限制的話每則新訊息都會送一次
 ERROR_REPORT_INTERVAL = 600
 
@@ -130,7 +118,7 @@ class ArchiveCog(MyCog):
                 # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用；429 是請求太多暫時被擋，等一下就好
                 if isinstance(e, (aiohttp.ClientResponseError, discord.HTTPException)) and e.status < 500 and e.status != 429:
                     raise
-                func.time_print(f"訊息歸檔: 連線失敗（{type(e).__name__}），{delay} 秒後再試")
+                func.time_print(f"伺服器紀錄: 連線失敗（{type(e).__name__}），{delay} 秒後再試")
             await asyncio.sleep(delay)
         return await request(*args)
 
@@ -289,7 +277,7 @@ class ArchiveCog(MyCog):
         if self.attachment_total + attachment['size'] > ATTACHMENT_LIMIT:
             if not self.limit_reported:
                 await self.panel_channel.send(
-                    f"訊息歸檔: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載（訊息內容照常歸檔）"
+                    f"伺服器紀錄: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載（訊息內容照常歸檔）"
                 )
                 self.limit_reported = True
             return
@@ -507,7 +495,7 @@ class ArchiveCog(MyCog):
                 break
             scanned += len(messages)
             if scanned // 10000 > (scanned - len(messages)) // 10000:
-                func.time_print(f"訊息歸檔: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")
+                func.time_print(f"伺服器紀錄: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")
 
         return added
 
@@ -527,7 +515,7 @@ class ArchiveCog(MyCog):
             await self.save_guild_info()
             targets = await self.get_scan_targets()
             progress = guild_db.get_scan_progress()
-            func.time_print(f"訊息歸檔: 開始掃描，共 {len(targets)} 個頻道和討論串")
+            func.time_print(f"伺服器紀錄: 開始掃描，共 {len(targets)} 個頻道和討論串")
 
             total = 0
             for i, channel in enumerate(targets, 1):
@@ -536,14 +524,14 @@ class ArchiveCog(MyCog):
                     total += added
                     self.finished_count += 1
                     if added:
-                        func.time_print(f"訊息歸檔: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
+                        func.time_print(f"伺服器紀錄: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
                 except Exception as e:
                     # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
                     self.scan_errors.append((channel['name'], get_error_reason(e)))
                     print_error("archive.ArchiveCog.scan", e)
 
             minutes = (time.monotonic() - start_time) / 60
-            text = f"訊息歸檔: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
+            text = f"伺服器紀錄: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
             if self.info_errors:
                 text += f"\n沒抓到的伺服器資料，下次掃描會再試：{'、'.join(f'{name}（{error}）' for name, error in self.info_errors)}"
             if self.thread_errors:
@@ -562,9 +550,9 @@ class ArchiveCog(MyCog):
             if self.scanning:
                 # 已經掃完的頻道，可能漏掉斷線期間的訊息
                 self.rescan_needed = True
-                func.time_print("訊息歸檔: 掃描途中重新連線，掃完後會再掃一次")
+                func.time_print("伺服器紀錄: 掃描途中重新連線，掃完後會再掃一次")
             elif any(guild_db.get_scan_progress().values()):
-                func.time_print("訊息歸檔: bot 已連線，自動掃描離線時漏掉的訊息")
+                func.time_print("伺服器紀錄: bot 已連線，自動掃描離線時漏掉的訊息")
                 self.scan_task = asyncio.create_task(self.scan())
         except Exception as e:
             await self.report_error(e)
@@ -596,31 +584,31 @@ class ArchiveCog(MyCog):
     @commands.group(invoke_without_command=True)
     async def archive(self, ctx: commands.Context):
         """顯示目前歸檔的狀況"""
-        await ctx.send(f"訊息歸檔: {'正在掃描過去的訊息' if self.scanning else '沒有在掃描'}\n{self.get_status_text()}")
+        await ctx.send(f"伺服器紀錄: {'正在掃描過去的訊息' if self.scanning else '沒有在掃描'}\n{self.get_status_text()}")
 
     @archive.command()
     async def start(self, ctx: commands.Context):
         """開始(或接著)掃描過去的訊息"""
         if self.scanning:
-            await ctx.send("訊息歸檔: 已經在掃描了")
+            await ctx.send("伺服器紀錄: 已經在掃描了")
             return
         self.scan_task = asyncio.create_task(self.scan())
-        await ctx.send("訊息歸檔: 開始掃描過去的訊息，進度會顯示在終端機，掃完會在這裡通知")
+        await ctx.send("伺服器紀錄: 開始掃描過去的訊息，進度會顯示在終端機，掃完會在這裡通知")
 
     @archive.command()
     async def stop(self, ctx: commands.Context):
         """停止掃描，進度會保留"""
         if not self.scanning:
-            await ctx.send("訊息歸檔: 沒有在掃描")
+            await ctx.send("伺服器紀錄: 沒有在掃描")
             return
         self.scan_task.cancel()
-        await ctx.send("訊息歸檔: 已停止掃描，下次用 `!archive start` 或 bot 重新啟動時，會從停的地方接著掃")
+        await ctx.send("伺服器紀錄: 已停止掃描，下次用 `!archive start` 或 bot 重新啟動時，會從停的地方接著掃")
 
     @archive.command()
     async def omikuji(self, ctx: commands.Context, action: str = ""):
         """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 game.db"""
         found = await asyncio.to_thread(guild_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id)
-        names = OLD_OMIKUJI | {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
+        names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
         # 圖片放在 Discord 上時，網址 ? 後面是會變動的驗證碼：比對時去掉，顯示時留著才打得開
         full_urls = {omikuji['image'].split("?")[0]: omikuji['image'] for omikuji in found}
         for omikuji in found:
