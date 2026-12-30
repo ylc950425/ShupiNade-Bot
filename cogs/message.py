@@ -292,8 +292,10 @@ class MessageCog(MyCog):
                 return
             
             # 將訊息加入紀錄清單，檢查是否為洗頻訊息
-            new_log = self.message_log_list.add_log(message)
-            await self.message_log_list.spam_check(new_log)
+            # 釘選、加成等系統訊息不是成員自己打的，而且沒有內容，會被當成重複的訊息，所以不檢查
+            if not message.is_system():
+                new_log = self.message_log_list.add_log(message)
+                await self.message_log_list.spam_check(new_log)
 
             # 對特定訊息做出反應
             for target, react in message_react.items():
