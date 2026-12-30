@@ -29,6 +29,8 @@ class MessageLog:
         parts = (message, *message.message_snapshots)
         self.contents = [part.content for part in parts]
         self.sticker_ids = [sticker.id for part in parts for sticker in part.stickers]
+        # 轉發的嵌入內容。訊息本身的不比對，因為連結預覽是發送之後才補上的
+        self.forwarded_embeds = [item.to_dict() for part in message.message_snapshots for item in (*part.embeds, *part.components)]
         self.author_id = message.author.id
         self.channel_id = message.channel.id
         self.message_id = message.id
@@ -160,6 +162,7 @@ class MessageLogList:
                     if (
                         past_log.contents == new_log.contents
                         and past_log.sticker_ids == new_log.sticker_ids
+                        and past_log.forwarded_embeds == new_log.forwarded_embeds
                         and await self.is_same_attachments(past_log, new_log)
                     ):
                         message_repeat_count += 1
@@ -292,8 +295,8 @@ class MessageCog(MyCog):
                 return
             
             # 將訊息加入紀錄清單，檢查是否為洗頻訊息
-            # 釘選、加成等系統訊息不是成員自己打的，而且沒有內容，會被當成重複的訊息，所以不檢查
-            if not message.is_system():
+            # 只檢查成員自己發的訊息和回覆：釘選、加成、投票結果等自動產生的訊息沒有內容，會被當成重複的訊息
+            if message.type in (discord.MessageType.default, discord.MessageType.reply):
                 new_log = self.message_log_list.add_log(message)
                 await self.message_log_list.spam_check(new_log)
 

@@ -12,6 +12,11 @@ UNCACHED_EDIT_MAX_AGE = t.timedelta(minutes=5)
 # bot 不記得的訊息，記錄編輯時會把內容留下來，最多留幾則
 UNCACHED_CONTENT_LIMIT = 200
 
+# 單一檔案的上傳上限：Discord 預設是 20 MB，discord.py 2.7.1 的 filesize_limit 還是舊的 10 MB
+DEFAULT_FILE_LIMIT = 20 * 1024 ** 2
+# 一則訊息所有檔案加起來的上限：Discord 規定整個請求最多 25 MB，留 1 MB 給其他內容
+TOTAL_FILE_LIMIT = 24 * 1024 ** 2
+
 
 class LogCog(MyCog):
     @property
@@ -100,6 +105,9 @@ class LogCog(MyCog):
             embed = discord.Embed(title="訊息刪除", timestamp=t.datetime.now(), color=0xff0000)
             embed.add_field(name="位置", value=url, inline=False)
             files = []
+            # 伺服器加成等級高時，單一檔案的上限會更高
+            file_limit = max(self.guild.filesize_limit, DEFAULT_FILE_LIMIT)
+            remaining_size = max(file_limit, TOTAL_FILE_LIMIT)
 
             if message:
                 # 轉發的訊息本身是空的，轉發的文字、附檔、貼圖都在 message_snapshots 裡
@@ -116,11 +124,12 @@ class LogCog(MyCog):
                     if part.attachments:
                         embed.add_field(name="附檔", value="", inline=False)
                         for attachment in part.attachments:
-                            # 超過 bot 能上傳的大小時，整則紀錄會送不出去，所以跳過
-                            if attachment.size > self.guild.filesize_limit:
+                            # 超過上限時整則紀錄會送不出去，所以跳過放不下的檔案
+                            if attachment.size > min(file_limit, remaining_size):
                                 continue
                             try:
                                 files.append(await attachment.to_file())
+                                remaining_size -= attachment.size
                             except:
                                 continue
 
@@ -132,7 +141,13 @@ class LogCog(MyCog):
             else:
                 embed.add_field(name="訊息", value="-", inline=False)
 
-            await self.message_log_channel.send(embed=embed, files=files)
+            try:
+                await self.message_log_channel.send(embed=embed, files=files)
+            except discord.HTTPException as e:
+                # 檔案還是太大(413)的話，只送出其他內容
+                if e.status != 413:
+                    raise
+                await self.message_log_channel.send(embed=embed)
 
         except Exception as e:
             await self.report_error(e)
