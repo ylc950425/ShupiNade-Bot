@@ -408,6 +408,16 @@ class ArchiveCog(MyCog):
         except Exception as e:
             await self.report_error(e)
 
+    @commands.Cog.listener()
+    async def on_ready(self):
+        """bot 啟動或斷線後重新連線時，自動掃描一次，補上離線時漏掉的(第一次掃描要在後台頻道手動開始)"""
+        try:
+            if not self.scanning and any(guild_db.get_scan_progress().values()):
+                func.time_print("訊息歸檔: bot 已連線，自動掃描離線時漏掉的訊息")
+                self.scan_task = asyncio.create_task(self.scan())
+        except Exception as e:
+            await self.report_error(e)
+
     @property
     def scanning(self):
         return self.scan_task is not None and not self.scan_task.done()
@@ -453,7 +463,7 @@ class ArchiveCog(MyCog):
             await ctx.send("訊息歸檔: 沒有在掃描")
             return
         self.scan_task.cancel()
-        await ctx.send("訊息歸檔: 已停止掃描，下次用 `!archive start` 會從停的地方接著掃")
+        await ctx.send("訊息歸檔: 已停止掃描，下次用 `!archive start` 或 bot 重新啟動時，會從停的地方接著掃")
 
     @archive.command()
     async def omikuji(self, ctx: commands.Context, action: str = ""):
