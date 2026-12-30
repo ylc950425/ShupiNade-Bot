@@ -607,10 +607,10 @@ class ArchiveCog(MyCog):
     @archive.command()
     async def omikuji(self, ctx: commands.Context, action: str = ""):
         """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 game.db"""
-        found = await asyncio.to_thread(
-            guild_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id, "【求籤結果】"
-        )
-        names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
+        found = await asyncio.to_thread(guild_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id)
+        # omikuji_old 是換掉的舊籤圖，只用來認出以前的求籤結果，沒有換過就不用填
+        all_omikuji = settings['image']['omikuji'] + settings['image'].get('omikuji_old', [])
+        names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in all_omikuji}
 
         rows = [
             (omikuji['message_id'], omikuji['user_id'], names[omikuji['image']], guild_db.get_id_time(omikuji['message_id']))
@@ -623,14 +623,20 @@ class ArchiveCog(MyCog):
         lines += [f"- {name}：{count:,} 次" for name, count in sorted(Counter(row[2] for row in rows).items())]
         if unknown_users:
             lines.append(f"- 不知道是誰求的：{unknown_users:,} 次")
-        lines += [f"- 不認得的籤：{count:,} 次，圖片 <{image}>" for image, count in unknown_images.most_common(5)]
+        lines += [f"- 不認得的籤：{count:,} 次，圖片 <{image}>" for image, count in unknown_images.most_common()]
 
         if action == "save":
             added = game_db.save_omikuji_rows(rows)
             lines.append(f"已寫進 {game_db.DB_PATH}：新增 {added:,} 次，其他 {len(rows) - added:,} 次原本就有")
         else:
             lines.append("還沒有寫入，確認數字沒問題後用 `!archive omikuji save` 寫入")
-        await ctx.send("\n".join(lines)[:2000])
+
+        # Discord 單則訊息上限為 2000 字，太長時分成幾則
+        paginator = commands.Paginator(prefix=None, suffix=None, max_size=2000)
+        for line in lines:
+            paginator.add_line(line)
+        for page in paginator.pages:
+            await ctx.send(page)
 
 
 async def setup(bot: MyBot):

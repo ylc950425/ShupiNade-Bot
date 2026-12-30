@@ -979,8 +979,8 @@ def get_status() -> dict:
         }
 
 
-def find_omikuji(channel_id: int, bot_id: int, title: str) -> list[dict]:
-    """從歸檔的訊息裡找出 bot 回覆的求籤結果
+def find_omikuji(channel_id: int, bot_id: int) -> list[dict]:
+    """從歸檔的訊息裡找出 bot 在對話頻道回覆的求籤結果：對話頻道裡，bot 的回覆只有求籤會附上圖片的 embed
 
     回傳: [{"message_id": 求籤的訊息ID, "user_id": 求籤的人(找不到是 None), "image": 籤的圖片網址}]
     """
@@ -996,7 +996,8 @@ def find_omikuji(channel_id: int, bot_id: int, title: str) -> list[dict]:
     result = []
     for row in rows:
         raw = _unpack(row["raw"])
-        embed = next((embed for embed in raw["embeds"] if embed.get("title") == title), None)
+        # 回覆的文字裡有網址時，Discord 會自動加上連結預覽，那種 embed 會有 url，不是求籤
+        embed = next((embed for embed in raw["embeds"] if embed.get("image") and not embed.get("url")), None)
         if embed is None:
             continue
 
@@ -1005,5 +1006,5 @@ def find_omikuji(channel_id: int, bot_id: int, title: str) -> list[dict]:
         if user_id is None and len(raw["mentions"]) == 1:
             user_id = int(raw["mentions"][0]["id"])
 
-        result.append({"message_id": row["reply_to"], "user_id": user_id, "image": embed.get("image", {}).get("url")})
+        result.append({"message_id": row["reply_to"], "user_id": user_id, "image": embed["image"]["url"]})
     return result

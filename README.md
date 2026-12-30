@@ -92,7 +92,7 @@
 - **附件**：成員新發的附件（包含轉發的訊息裡的）會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。下載失敗時會重試幾次，Bot 重新啟動時，也會接著下載一天內還沒下載到的附件。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的，後台頻道除外），同時存下成員、身份組、表符、貼圖、邀請連結、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃。網路中斷或 Discord 暫時出錯時會自動重試約 4 分鐘，還是失敗的項目會列在完成通知裡
 - **自動掃描**：手動開始過一次掃描之後，Bot 每次啟動、或斷線後重新連線時，都會自動再掃一次（正在掃描時，會等掃完再掃一次），補上離線期間漏掉的訊息和變動，包含上次掃描之後的訊息被編輯或刪除
-- **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`
+- **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`。籤種是用圖片網址認的，換過籤圖的話，要把舊的網址和籤名填在 `settings.json` 的 `image.omikuji_old`（沒換過就不用填），沒填的會列成「不認得的籤」，不會寫入
 
 > 過去的附件只會記錄檔名、大小、格式，不會下載（一天內的除外，見上面的附件）。抓不到的有：Bot 沒有權限看的頻道、掃描前就已經刪除的訊息。
 
@@ -288,6 +288,7 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
     ],
     "image": {
         "omikuji": [ { "name": "籤名", "url": "圖片URL（不含副檔名）" } ],
+        "omikuji_old": [ { "name": "籤名", "url": "換掉的舊圖片URL（不含副檔名）" } ],
         "coin":    [ { "name": "裏/表", "url": "圖片URL（不含副檔名）" } ]
     },
     "welcome_message": "歡迎訊息，可用 {member} {guild} {rule_channel} 作為變數",
@@ -364,7 +365,7 @@ SQLite 資料庫，由 `utils/game_db.py` 存取，無需手動編輯。檔案�
 | `dice_roll` | 骰子挑戰各階段的挑戰次數，每位玩家的每個階段一筆 | `user_id`、`dice_count`（階段的骰子顆數）、`roll_count`（挑戰次數） |
 | `dice_log` | 骰子挑戰每一次擲出的結果，每擲一次一筆，只新增不修改 | `id`（流水號，越大越新）、`user_id`、`rolled_at`（擲的時間，Unix 時間，單位秒）、`dice_count`（這次擲的骰子顆數）、`result`（每顆骰子的點數連在一起，例如擲出 3、5、2 就是 `352`） |
 | `red_or_blue` | 二選一遊戲，每位玩家一筆 | `user_id`、`choose_count`（總選擇次數）、`success_count`（正確次數）、`highest_level`（最佳紀錄） |
-| `omikuji_log` | 求籤紀錄，每求一次一筆，只新增不修改 | `message_id`（求籤那則訊息的 ID，同一則訊息只會有一筆）、`user_id`、`name`（籤種，`settings.json` 的 `image.omikuji` 裡的 `name`）、`drawn_at`（求籤的時間，Unix 時間，單位秒） |
+| `omikuji_log` | 求籤紀錄，每求一次一筆，只新增不修改 | `message_id`（求籤那則訊息的 ID，同一則訊息只會有一筆）、`user_id`、`name`（籤種，`settings.json` 的 `image.omikuji` 或 `image.omikuji_old` 裡的 `name`）、`drawn_at`（求籤的時間，Unix 時間，單位秒） |
 
 > 資料表結構的版本記在資料庫的 `PRAGMA user_version`，目前是版本 3（版本 2 加上 `dice_log`，版本 3 加上 `omikuji_log`）。舊版的資料庫會在 Bot 載入 `game` 模組時自動升級，原有的資料不會動。之後要修改資料表時，在 `utils/game_db.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
