@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 from utils.classes import MyBot, MyCog
 import utils.functions as func
+import utils.database as db
 import random
 import re
 import datetime as t
@@ -314,6 +315,7 @@ class MessageCog(MyCog):
             if message.channel.id == settings['id']['channel']['bot']['chat'] or message.channel.id == settings['id']['channel']['bot']['panel']:
                 answer = ""
                 embed = None
+                omikuji = None
 
                 # 「是、否」問答
                 if re.search(r"是.*(嗎|吗|吧|不是)", message.content):
@@ -348,6 +350,11 @@ class MessageCog(MyCog):
                 # 傳送結果
                 if answer or embed:
                     await message.reply(content=answer, embed=embed)
+
+                # 求籤的結果送出後才存進資料庫，存失敗也不會影響回覆
+                # 後台頻道的求籤當成測試，不記錄
+                if omikuji and message.channel.id == settings['id']['channel']['bot']['chat']:
+                    db.save_omikuji(message.id, message.author.id, omikuji['name'], int(message.created_at.timestamp()))
 
             # 私訊
             elif isinstance(message.channel, discord.DMChannel):

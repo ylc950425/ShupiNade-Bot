@@ -1,4 +1,4 @@
-"""SQLite 資料庫存取模組：玩家的遊戲紀錄
+"""SQLite 資料庫存取模組：玩家的遊戲紀錄、成員的求籤紀錄
 
 資料庫檔案放在 data/ 資料夾(和 json 一樣, 每個 bot 各自一份), 不放在程式的資料夾內,
 這樣上傳程式時不會蓋到主機上的資料。檔案不存在時 init_db() 會自動建立。
@@ -14,7 +14,7 @@ DB_PATH = "data/data.db"
 
 # 資料表結構的版本, 存在資料庫檔案裡(PRAGMA user_version), 新建的資料庫是 0
 # 之後要改資料表時: 在 init_db() 加一段 if version < N 的升級步驟, 再把這個數字改成 N
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 @contextmanager
@@ -97,6 +97,20 @@ def init_db() -> bool:
                     rolled_at  INTEGER NOT NULL,
                     dice_count INTEGER NOT NULL,
                     result     TEXT    NOT NULL
+                )
+                """
+            )
+
+        if version < 3:
+            # 求籤紀錄：每求一次新增一筆，之後不會再修改；每種籤抽到幾次用筆數來算
+            # message_id 是求籤那則訊息的 ID，同一則訊息只會有一筆；drawn_at 是求籤的時間，Unix 時間(秒)
+            conn.execute(
+                """
+                CREATE TABLE omikuji_log (
+                    message_id INTEGER PRIMARY KEY,
+                    user_id    INTEGER NOT NULL,
+                    name       TEXT    NOT NULL,
+                    drawn_at   INTEGER NOT NULL
                 )
                 """
             )
@@ -196,4 +210,23 @@ def save_red_or_blue(user_id: int, choose_count: int, success_count: int, highes
         conn.execute(
             "INSERT OR REPLACE INTO red_or_blue (user_id, choose_count, success_count, highest_level) VALUES (?, ?, ?, ?)",
             (user_id, choose_count, success_count, highest_level)
+        )
+
+
+# ---------------------------------------------------------------------------
+# 求籤
+# ---------------------------------------------------------------------------
+
+def save_omikuji(message_id: int, user_id: int, name: str, drawn_at: int):
+    """儲存一次求籤的結果，這則訊息已經存過的話就不會再存
+
+    message_id: 求籤那則訊息的 ID
+    name: 籤種，settings.json 的 image.omikuji 裡的 name
+    drawn_at: 求籤的時間，Unix 時間(秒)
+    """
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO omikuji_log (message_id, user_id, name, drawn_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (message_id) DO NOTHING",
+            (message_id, user_id, name, drawn_at)
         )
