@@ -78,18 +78,6 @@ def init_db() -> bool:
             conn.execute("CREATE INDEX message_channel_user ON message (channel_id, user_id)")
             # 訊息的整包原始資料(壓縮過的 JSON)，和 message 分開放，統計時才不用讀到這些
             conn.execute("CREATE TABLE message_raw (message_id INTEGER PRIMARY KEY, raw BLOB NOT NULL)")
-            # 訊息被編輯前的版本：每編輯一次一筆
-            conn.execute(
-                """
-                CREATE TABLE message_edit (
-                    id          INTEGER PRIMARY KEY,
-                    message_id  INTEGER NOT NULL,
-                    replaced_at INTEGER NOT NULL,
-                    content     TEXT    NOT NULL,
-                    raw         BLOB    NOT NULL
-                )
-                """
-            )
             # 附件：saved 是下載後的檔案路徑，還沒下載就是 NULL
             conn.execute(
                 """
@@ -210,7 +198,7 @@ def init_db() -> bool:
                 )
                 """
             )
-            # 變更紀錄：成員、身份組、頻道、表符、貼圖的資料有變時，每個項目一筆(訊息的舊版本在 message_edit)
+            # 變更紀錄：訊息、成員、身份組、頻道、表符、貼圖的資料有變時，每個項目一筆
             # kind 是哪一種(資料表的名稱)，before、after 是變更前後的值，不限定型態，清單等存成 JSON
             conn.execute(
                 """
@@ -296,6 +284,12 @@ def _get_member_fields(member: dict) -> dict:
     user = {names.get(field, f"user_{field}"): value for field, value in member["user"].items()}
     # 身份組另外比對 member_role
     return _get_fields({field: value for field, value in member.items() if field != "roles"} | user)
+
+
+def _get_message_fields(message: dict) -> dict:
+    """訊息只記內容和附件(附件 ID 的清單)，不記其他的，因為 Discord 會自動補上連結預覽等"""
+    attachment_ids = sorted(int(attachment["id"]) for attachment in _get_attachments(message))
+    return {"content": message["content"], "attachments": _to_json(attachment_ids)}
 
 
 def _compare(old: dict, new: dict) -> list[tuple]:
@@ -385,24 +379,17 @@ def save_scanned_messages(channel_id: int, messages: list[dict], scanned_message
 
 
 def edit_message(message: dict):
-    """訊息有更新：內容或附件變了就把舊的版本留在 message_edit，只是補上連結預覽等則不留"""
+    """訊息有更新：內容或附件變了就記進 change_log，只是補上連結預覽等則不記"""
     message_id = int(message["id"])
 
     with get_connection(DB_PATH) as conn:
-        old = conn.execute(
-            "SELECT content, raw FROM message JOIN message_raw USING (message_id) WHERE message_id = ?", (message_id,)
-        ).fetchone()
+        old = conn.execute("SELECT raw FROM message_raw WHERE message_id = ?", (message_id,)).fetchone()
         if old is None:
             _insert_message(conn, message)
             return
 
-        old_attachments = {a["id"] for a in _get_attachments(_unpack(old["raw"]))}
-        if old["content"] != message["content"] or old_attachments != {a["id"] for a in _get_attachments(message)}:
-            conn.execute(
-                "INSERT INTO message_edit (message_id, replaced_at, content, raw) VALUES (?, ?, ?, ?)",
-                (message_id, int(time.time()), old["content"], old["raw"])
-            )
-
+        changes = _compare(_get_message_fields(_unpack(old["raw"])), _get_message_fields(message))
+        _log_changes(conn, "message", message_id, changes)
         conn.execute(
             "UPDATE message SET content = ?, edited_at = ? WHERE message_id = ?",
             (message["content"], _get_timestamp(message.get("edited_timestamp")), message_id)
