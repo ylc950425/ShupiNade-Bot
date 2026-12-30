@@ -305,6 +305,11 @@ class ArchiveCog(MyCog):
         channel_ids = {int(channel['id']) for channel in channels}
         guild_db.mark_missing_channels_deleted(channel_ids | {channel.id for channel in self.guild.channels})
 
+        # bot 看不到的頻道名稱會被 Discord 遮掉，改用提及的寫法，看得到的人就知道是哪個頻道
+        for channel in self.guild.channels:
+            if channel.id not in channel_ids and channel.type.value in MESSAGE_CHANNEL_TYPES | THREAD_PARENT_TYPES:
+                self.scan_errors.append((channel.mention, "沒有權限讀取"))
+
         targets = []
         for channel in channels:
             if channel['type'] not in MESSAGE_CHANNEL_TYPES | THREAD_PARENT_TYPES:
