@@ -86,6 +86,14 @@
 - **Bot 對話**（限指定頻道）：回應是／否、可以／不可以、會／不會、機率查詢、求籤、多選一等問題。求籤的結果會存進資料庫 `data/data.db`（後台頻道的求籤當成測試，不記錄），目前沒有查詢的功能
 - **私訊轉發**：將用戶私訊內容（含附檔、貼圖）轉發至後台頻道，並自動回覆設定的訊息
 
+### 訊息歸檔 (`archive.py`)
+- **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/archive.db`。編輯過的訊息會保留每個舊版本；被刪除的訊息只記下刪除時間，內容會留著。私訊不歸檔
+- **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 3 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
+- **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的），同時存下成員、身份組、表符、貼圖、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃；Bot 離線期間漏掉的訊息，也是再執行一次就會補上
+- **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/data.db`
+
+> 過去的附件只會記錄檔名、大小、格式，不會下載。抓不到的有：Bot 沒有權限看的頻道、掃描前就已經刪除的訊息。
+
 ### 斜線指令與工具 (`slash.py`)
 - 身份組領取設定面板、訊息管理、語音頻道連線、溫度單位換算等，詳見[指令一覽](#指令一覽)
 - 服務台按鈕：用戶點擊後建立專屬討論串並通知管理員
@@ -105,8 +113,10 @@
 │   ├── classes.py            # 基礎類別 MyBot, MyCog, MyView, MyModal
 │   ├── functions.py          # 工具函式（讀寫 JSON、時間、URL 解析、表符驗證等）
 │   ├── commands_group.py     # 斜線指令群組與權限檢查
-│   └── database.py           # SQLite 資料庫存取（遊戲紀錄、求籤紀錄）
+│   ├── database.py           # SQLite 資料庫存取（遊戲紀錄、求籤紀錄）
+│   └── archive.py            # SQLite 資料庫存取（訊息歸檔）
 ├── cogs/
+│   ├── archive.py            # 訊息歸檔、掃描過去的訊息
 │   ├── game.py               # 小遊戲
 │   ├── join.py               # 成員進出處理
 │   ├── log.py                # 事件記錄
@@ -119,7 +129,9 @@
 └── data/                     # 每個 Bot 各自的資料（不進版控）
     ├── settings.json         # 伺服器設定（ID、功能開關、骰子表符等）
     ├── youtube_data.json     # YouTube 監控資料
-    └── data.db               # SQLite 資料庫：遊戲紀錄、求籤紀錄（由程式自動建立）
+    ├── data.db               # SQLite 資料庫：遊戲紀錄、求籤紀錄（由程式自動建立）
+    ├── archive.db            # SQLite 資料庫：訊息歸檔（由程式自動建立）
+    └── attachments/          # 訊息歸檔下載的附件（由程式自動建立）
 ```
 
 > 資料夾和 `.py` 檔名一律用小寫；部署的主機（Linux）會區分大小寫，名稱大小寫不一致時模組會載入失敗。
@@ -194,7 +206,7 @@ data/
 
 > 兩個 Bot 各自部署在不同主機上，每個環境只有一份 `data/`。
 
-> `data/data.db`（遊戲紀錄和求籤紀錄的資料庫）不需要事先準備：`data/` 裡沒有這個檔案時，Bot 載入 `game` 模組會自動建立一個空的，並在終端機顯示「原本沒有資料庫，已建立新的 data/data.db」。更新程式時不要覆蓋或刪除這個檔案，否則這些紀錄會消失。
+> `data/data.db`（遊戲紀錄和求籤紀錄的資料庫）不需要事先準備：`data/` 裡沒有這個檔案時，Bot 載入 `game` 模組會自動建立一個空的，並在終端機顯示「原本沒有資料庫，已建立新的 data/data.db」。`data/archive.db`（訊息歸檔）也是一樣，由 `archive` 模組建立。更新程式時不要覆蓋或刪除這兩個檔案，否則這些紀錄會消失。
 
 ### 3. 建立 `image/` 資料夾
 
@@ -353,6 +365,20 @@ SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案�
 
 > 資料表結構的版本記在資料庫的 `PRAGMA user_version`，目前是版本 3（版本 2 加上 `dice_log`，版本 3 加上 `omikuji_log`）。舊版的資料庫會在 Bot 載入 `game` 模組時自動升級，原有的資料不會動。之後要修改資料表時，在 `utils/database.py` 的 `init_db()` 加上升級步驟並調高 `SCHEMA_VERSION`。
 
+### `data/archive.db`
+
+SQLite 資料庫，由 `utils/archive.py` 存取，存放訊息歸檔。時間都是 Unix 時間（單位秒）。
+
+| 資料表 | 內容 | 欄位 |
+|--------|------|------|
+| `message` | 訊息，每則一筆 | `message_id`、`channel_id`（頻道或討論串）、`user_id`、`is_bot`（Bot 或 webhook 發的是 1）、`type`（Discord 的訊息類型編號，0 一般、19 回覆、7 加入伺服器等）、`sent_at`、`edited_at`、`deleted_at`（沒有被刪除是 NULL）、`reply_to`（回覆哪一則）、`content`、`reactions`（各表符的數量，JSON，自訂表符用 ID 表示） |
+| `message_raw` | Discord 給的整包原始資料，貼圖、提及、投票、轉傳內容等都在裡面 | `message_id`、`raw`（用 zlib 壓縮的 JSON） |
+| `message_edit` | 訊息被編輯前的版本，每編輯一次一筆 | `id`、`message_id`、`replaced_at`（被新版本取代的時間）、`content`、`raw` |
+| `attachment` | 附件，每個一筆 | `message_id`、`attachment_id`、`name`、`size`（位元組）、`content_type`、`saved`（下載後的路徑，沒有下載是 NULL） |
+| `author` | 發言過的人，含已離開伺服器的 | `user_id`、`name`、`display_name`、`is_bot`、`last_sent_at`（最後發言時間） |
+| `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`last_message_id`（掃描到哪一則）、`finished_at`（掃完的時間）、`error`（上次掃描失敗的原因） |
+| `guild_data` | 訊息以外的伺服器資料，掃描時更新 | `kind`（`member`、`role`、`emoji`、`sticker`、`ban`、`audit_log`、`channel`）、`item_id`、`saved_at`、`data`（原始資料，JSON） |
+
 ---
 
 ## 指令一覽
@@ -362,6 +388,11 @@ SQLite 資料庫，由 `utils/database.py` 存取，無需手動編輯。檔案�
 | 指令 | 說明 |
 |------|------|
 | `!set_report` | 在當前頻道發送服務台按鈕訊息 |
+| `!archive` | 顯示訊息歸檔的狀況（`!archive` 的指令都只能在後台頻道使用） |
+| `!archive start` | 開始掃描過去的訊息，掃過的會接著掃 |
+| `!archive stop` | 停止掃描，進度會保留 |
+| `!archive omikuji` | 統計歸檔裡的舊求籤結果，不會寫入 |
+| `!archive omikuji save` | 將舊的求籤結果寫進 `data/data.db`，已經有的不會重複 |
 
 > 模組的載入／卸載／重載透過[終端機指令](#終端機指令)操作，非 Discord 前綴指令。
 

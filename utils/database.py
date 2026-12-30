@@ -18,12 +18,12 @@ SCHEMA_VERSION = 3
 
 
 @contextmanager
-def get_connection():
-    """開啟連線並開始一筆交易
+def get_connection(path: str = DB_PATH):
+    """開啟連線並開始一筆交易(訊息歸檔的 archive.db 也是用這個函式開啟)
     區塊正常結束就 commit; 出錯就 rollback(區塊內做的修改全部取消); 最後一定關閉連線
     """
     # isolation_level=None: 不讓 sqlite3 模組自己決定何時開始交易, 由下面的 BEGIN / COMMIT 明確控制
-    conn = sqlite3.connect(DB_PATH, isolation_level=None)
+    conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row  # 讓查詢結果可以用 row['欄位名稱'] 取值
     try:
         conn.execute("BEGIN")
@@ -224,9 +224,14 @@ def save_omikuji(message_id: int, user_id: int, name: str, drawn_at: int):
     name: 籤種，settings.json 的 image.omikuji 裡的 name
     drawn_at: 求籤的時間，Unix 時間(秒)
     """
+    save_omikuji_rows([(message_id, user_id, name, drawn_at)])
+
+
+def save_omikuji_rows(rows: list[tuple[int, int, str, int]]) -> int:
+    """一次儲存多筆求籤紀錄，欄位和 save_omikuji() 一樣。回傳: 新增了幾筆(已經存過的不算)"""
     with get_connection() as conn:
-        conn.execute(
+        return conn.executemany(
             "INSERT INTO omikuji_log (message_id, user_id, name, drawn_at) VALUES (?, ?, ?, ?) "
             "ON CONFLICT (message_id) DO NOTHING",
-            (message_id, user_id, name, drawn_at)
-        )
+            rows
+        ).rowcount

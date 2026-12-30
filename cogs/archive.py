@@ -1,0 +1,425 @@
+import discord
+from discord.ext import commands
+from utils.classes import MyBot, MyCog, print_error
+import utils.functions as func
+import utils.database as db
+import utils.archive as archive_db
+from collections import Counter
+import asyncio
+import datetime as t
+import json
+import os
+import re
+import time
+
+
+settings = func.read_json("settings")
+
+GUILD_ID = settings['id']['guild']
+
+# 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
+ARCHIVE_EVENT = re.compile(r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE))"')
+
+# 有訊息的頻道類型：文字、語音、公告、舞台
+MESSAGE_CHANNEL_TYPES = {0, 2, 5, 13}
+# 可以有討論串的頻道類型：文字、公告、論壇、媒體
+THREAD_PARENT_TYPES = {0, 5, 15, 16}
+
+# 新訊息的附件下載到這裡，依月份分資料夾
+ATTACHMENT_DIR = "data/attachments"
+# 附件最多占用的空間，超過就不再下載，避免主機的磁碟(10G)被塞滿，連其他紀錄都存不進去
+ATTACHMENT_LIMIT = 3 * 1024 ** 3
+DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+
+# 即時歸檔連續出錯時，送到後台頻道的間隔(秒)。後台頻道的錯誤訊息本身也會被歸檔，不限制的話會一直循環
+ERROR_REPORT_INTERVAL = 600
+
+
+def format_size(size: int):
+    """將位元組轉成容易讀的大小"""
+    if size >= 1024 ** 3:
+        return f"{size / 1024 ** 3:.2f} GB"
+    return f"{size / 1024 ** 2:.1f} MB"
+
+
+def get_folder_size(path: str):
+    """資料夾裡所有檔案的大小"""
+    return sum(os.path.getsize(os.path.join(root, name)) for root, _, names in os.walk(path) for name in names)
+
+
+class ArchiveCog(MyCog):
+    def __init__(self, bot):
+        super().__init__(bot)
+        self.scan_task: asyncio.Task | None = None
+        self.download_task: asyncio.Task | None = None
+        # 等待下載的附件：(訊息ID, 附件原始資料)
+        self.download_queue: asyncio.Queue[tuple[int, dict]] = asyncio.Queue()
+        # 這次掃描時，封存的討論串抓不到的頻道名稱
+        self.thread_errors: list[str] = []
+        self.attachment_total = 0
+        self.limit_reported = False
+        self.last_report_time: float | None = None
+
+    # 只能在後台頻道使用這個模組的指令
+    async def cog_check(self, ctx: commands.Context):
+        return ctx.channel.id == settings['id']['channel']['bot']['panel']
+
+    async def cog_command_error(self, ctx: commands.Context, error: Exception):
+        if not isinstance(error, (commands.CheckFailure, commands.UserInputError)):
+            await self.report_error(error)
+
+    async def cog_load(self):
+        if archive_db.init_archive():
+            func.time_print(f"訊息歸檔: 原本沒有資料庫，已建立新的 {archive_db.ARCHIVE_PATH}")
+        self.attachment_total = get_folder_size(ATTACHMENT_DIR)
+        self.download_task = asyncio.create_task(self.download_attachments())
+
+    async def cog_unload(self):
+        for task in (self.scan_task, self.download_task):
+            if task:
+                task.cancel()
+
+
+    # -----------------------------------------------------------------------
+    # 即時歸檔
+    # -----------------------------------------------------------------------
+
+    async def report_live_error(self, error: Exception):
+        """回報即時歸檔的錯誤，短時間內重複出錯時只印在終端機"""
+        now = time.monotonic()
+        if self.last_report_time is None or now - self.last_report_time > ERROR_REPORT_INTERVAL:
+            self.last_report_time = now
+            await self.report_error(error)
+        else:
+            print_error("archive.ArchiveCog.report_live_error", error)
+
+    @commands.Cog.listener()
+    async def on_socket_raw_receive(self, msg: str):
+        """收到 Discord 的原始資料時，把訊息相關的存起來(MyBot 要開啟 enable_debug_events 才會觸發)"""
+        if not ARCHIVE_EVENT.search(msg):
+            return
+
+        try:
+            payload = json.loads(msg)
+            data = payload['d']
+            # 只歸檔這個伺服器的訊息(私訊不歸檔)
+            if int(data.get('guild_id') or 0) == GUILD_ID:
+                self.save_event(payload['t'], data)
+        except Exception as e:
+            await self.report_live_error(e)
+
+    def save_event(self, event: str, data: dict):
+        match event:
+            case "MESSAGE_CREATE":
+                archive_db.save_message(data)
+                # bot 發的附件不下載：訊息刪除紀錄會重新上傳成員的附件，下載會重複
+                if not data['author'].get('bot'):
+                    for attachment in data['attachments']:
+                        self.download_queue.put_nowait((int(data['id']), attachment))
+
+            case "MESSAGE_UPDATE":
+                # 資料不完整的更新事件無法比對，略過
+                if 'author' in data and 'content' in data:
+                    archive_db.edit_message(data)
+
+            case "MESSAGE_DELETE":
+                archive_db.mark_deleted([int(data['id'])])
+
+            case "MESSAGE_DELETE_BULK":
+                archive_db.mark_deleted([int(message_id) for message_id in data['ids']])
+
+            case "MESSAGE_REACTION_ADD":
+                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), 1)
+
+            case "MESSAGE_REACTION_REMOVE":
+                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), -1)
+
+            case "MESSAGE_REACTION_REMOVE_EMOJI":
+                archive_db.change_reactions(int(data['message_id']), archive_db.get_emoji_key(data['emoji']), None)
+
+            case "MESSAGE_REACTION_REMOVE_ALL":
+                archive_db.change_reactions(int(data['message_id']), None, None)
+
+            case "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE":
+                archive_db.save_channels([data])
+
+    async def download_attachments(self):
+        """依序下載新訊息的附件"""
+        while True:
+            message_id, attachment = await self.download_queue.get()
+            try:
+                await self.download_attachment(message_id, attachment)
+            except Exception as e:
+                await self.report_live_error(e)
+
+    async def download_attachment(self, message_id: int, attachment: dict):
+        if self.attachment_total + attachment['size'] > ATTACHMENT_LIMIT:
+            if not self.limit_reported:
+                self.limit_reported = True
+                await self.panel_channel.send(
+                    f"訊息歸檔: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載（訊息內容照常歸檔）"
+                )
+            return
+
+        # 檔名用附件 ID，不用成員取的檔名，只保留副檔名
+        extension = re.search(r"\.[A-Za-z0-9]{1,10}$", attachment['filename'])
+        folder = f"{ATTACHMENT_DIR}/{t.datetime.now():%Y-%m}"
+        path = f"{folder}/{attachment['id']}{extension.group() if extension else ''}"
+        tmp_path = f"{path}.tmp"
+        os.makedirs(folder, exist_ok=True)
+
+        try:
+            async with self.bot.session.get(attachment['url']) as resp:
+                resp.raise_for_status()
+                with open(tmp_path, "wb") as f:
+                    async for chunk in resp.content.iter_chunked(DOWNLOAD_CHUNK_SIZE):
+                        f.write(chunk)
+            os.replace(tmp_path, path)
+        finally:
+            # 下載到一半失敗時，刪掉不完整的檔案
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+        self.attachment_total += os.path.getsize(path)
+        archive_db.set_attachment_saved(message_id, int(attachment['id']), path)
+
+
+    # -----------------------------------------------------------------------
+    # 掃描過去的訊息
+    # -----------------------------------------------------------------------
+
+    async def save_guild_data(self):
+        """儲存成員、身份組、表符、貼圖、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
+        http = self.bot.http
+
+        async def get_members():
+            members, after = {}, 0
+            while page := await http.get_members(GUILD_ID, 1000, after):
+                members.update({int(member['user']['id']): member for member in page})
+                after = max(int(member['user']['id']) for member in page)
+            return members
+
+        async def get_bans():
+            bans, after = {}, 0
+            while page := await http.get_bans(GUILD_ID, 1000, after=after):
+                bans.update({int(ban['user']['id']): ban for ban in page})
+                after = max(int(ban['user']['id']) for ban in page)
+            return bans
+
+        async def get_audit_logs():
+            entries, before = {}, None
+            while page := (await http.get_audit_logs(GUILD_ID, 100, before=before))['audit_log_entries']:
+                entries.update({int(entry['id']): entry for entry in page})
+                before = min(int(entry['id']) for entry in page)
+            return entries
+
+        async def get_items(request):
+            return {int(item['id']): item for item in await request(GUILD_ID)}
+
+        missing = []
+        for kind, name, get_data in (
+            ("member", "成員", get_members),
+            ("role", "身份組", lambda: get_items(http.get_roles)),
+            ("emoji", "表符", lambda: get_items(http.get_all_custom_emojis)),
+            ("sticker", "貼圖", lambda: get_items(http.get_all_guild_stickers)),
+            ("ban", "封鎖名單", get_bans),
+            ("audit_log", "審核日誌", get_audit_logs),
+        ):
+            try:
+                archive_db.save_guild_data(kind, await get_data())
+            except discord.Forbidden:
+                missing.append(name)
+        return missing
+
+    async def get_archived_threads(self, channel_id: int, can_manage: bool):
+        """取得頻道裡封存的討論串，沒有管理討論串的權限時，私人討論串只抓得到 bot 有加入的"""
+        http = self.bot.http
+        threads = []
+
+        async def get_all(request, get_before):
+            before = None
+            while True:
+                data = await request(channel_id, before=before, limit=100)
+                threads.extend(data['threads'])
+                if not data.get('has_more') or not data['threads']:
+                    break
+                before = get_before(data['threads'][-1])
+
+        await get_all(http.get_public_archived_threads, lambda thread: thread['thread_metadata']['archive_timestamp'])
+
+        # 只有文字頻道有私人討論串
+        if self.guild.get_channel(channel_id).type is discord.ChannelType.text:
+            if can_manage:
+                await get_all(http.get_private_archived_threads, lambda thread: thread['thread_metadata']['archive_timestamp'])
+            else:
+                await get_all(http.get_joined_private_archived_threads, lambda thread: thread['id'])
+
+        return threads
+
+    async def get_scan_targets(self):
+        """取得要掃描的頻道和討論串，並存下名稱等資料；讀不到的頻道會記下原因"""
+        channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
+        active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
+        archive_db.save_channels(channels + active_threads)
+
+        targets = []
+        for channel in channels:
+            if channel['type'] not in MESSAGE_CHANNEL_TYPES | THREAD_PARENT_TYPES:
+                continue
+
+            channel_id = int(channel['id'])
+            permissions = self.guild.get_channel(channel_id).permissions_for(self.guild.me)
+            # 沒有「讀取訊息歷史」的權限時，Discord 會回傳空的清單而不是錯誤，所以要先檢查
+            readable = permissions.view_channel and permissions.read_message_history
+            if channel['type'] in (2, 13):
+                readable = readable and permissions.connect
+            if not readable:
+                archive_db.set_scan_result(channel_id, "沒有權限讀取")
+                continue
+
+            if channel['type'] in MESSAGE_CHANNEL_TYPES:
+                targets.append(channel)
+
+            if channel['type'] in THREAD_PARENT_TYPES:
+                targets += [thread for thread in active_threads if int(thread['parent_id']) == channel_id]
+                try:
+                    archived = await self.get_archived_threads(channel_id, permissions.manage_threads)
+                    archive_db.save_channels(archived)
+                    targets += archived
+                except Exception as e:
+                    # 這個頻道的封存討論串抓不到時，其他頻道照常掃描
+                    self.thread_errors.append(channel['name'])
+                    print_error("archive.ArchiveCog.get_scan_targets", e)
+
+        return targets
+
+    async def scan_channel(self, channel: dict, last_message_id: int):
+        """從上次掃到的地方開始，由舊到新存下頻道的訊息。回傳: 新增了幾則"""
+        channel_id = int(channel['id'])
+        newest = channel.get('last_message_id')
+        added = scanned = 0
+
+        while newest is None or last_message_id < int(newest):
+            messages = await self.bot.http.logs_from(channel_id, 100, after=last_message_id)
+            if not messages:
+                break
+
+            last_message_id = max(int(message['id']) for message in messages)
+            added += archive_db.save_scanned_messages(channel_id, messages, last_message_id)
+            scanned += len(messages)
+            if scanned // 10000 > (scanned - len(messages)) // 10000:
+                func.time_print(f"訊息歸檔: {channel['name']} 已掃描 {scanned:,} 則，還在繼續")
+
+        archive_db.set_scan_result(channel_id)
+        return added
+
+    async def scan(self):
+        """掃描伺服器所有頻道和討論串的訊息，中斷後再執行會從上次的地方接著掃"""
+        try:
+            start_time = time.monotonic()
+            self.thread_errors = []
+            missing = await self.save_guild_data()
+            targets = await self.get_scan_targets()
+            progress = archive_db.get_scan_progress()
+            func.time_print(f"訊息歸檔: 開始掃描，共 {len(targets)} 個頻道和討論串")
+
+            total = 0
+            for i, channel in enumerate(targets, 1):
+                try:
+                    added = await self.scan_channel(channel, progress[int(channel['id'])])
+                    total += added
+                    if added:
+                        func.time_print(f"訊息歸檔: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
+                except Exception as e:
+                    # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
+                    archive_db.set_scan_result(int(channel['id']), "沒有權限讀取" if isinstance(e, discord.Forbidden) else type(e).__name__)
+                    print_error("archive.ArchiveCog.scan", e)
+
+            minutes = (time.monotonic() - start_time) / 60
+            text = f"訊息歸檔: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
+            if missing:
+                text += f"\n沒有權限抓取：{'、'.join(missing)}"
+            if self.thread_errors:
+                text += f"\n封存的討論串抓取失敗，下次掃描會再試：{'、'.join(self.thread_errors[:20])}"
+            func.time_print(text)
+            await self.panel_channel.send(f"{text}\n{self.get_status_text()}"[:2000])
+
+        except Exception as e:
+            await self.report_error(e)
+
+    @property
+    def scanning(self):
+        return self.scan_task is not None and not self.scan_task.done()
+
+    def get_status_text(self):
+        status = archive_db.get_status()
+        lines = [
+            f"- 訊息：{status['message_count']:,} 則，資料庫檔案 {format_size(os.path.getsize(archive_db.ARCHIVE_PATH))}",
+            f"- 附件：{status['attachment_count']:,} 個，共 {format_size(status['attachment_size'])}；"
+            f"已下載 {status['attachment_saved_count']:,} 個，占用 {format_size(self.attachment_total)}",
+            f"- 已掃完的頻道和討論串：{status['finished_count']:,} 個",
+        ]
+        if status['errors']:
+            names = "、".join(f"{name}（{error}）" for name, error in status['errors'][:20])
+            lines.append(f"- 沒掃到的頻道和討論串：{len(status['errors'])} 個，{names}{'……' if len(status['errors']) > 20 else ''}")
+        return "\n".join(lines)[:1800]  # Discord 單則訊息上限為 2000 字
+
+
+    # -----------------------------------------------------------------------
+    # 後台頻道的指令
+    # -----------------------------------------------------------------------
+
+    @commands.group(invoke_without_command=True)
+    async def archive(self, ctx: commands.Context):
+        """顯示目前歸檔的狀況"""
+        await ctx.send(f"訊息歸檔: {'正在掃描過去的訊息' if self.scanning else '沒有在掃描'}\n{self.get_status_text()}")
+
+    @archive.command()
+    async def start(self, ctx: commands.Context):
+        """開始(或接著)掃描過去的訊息"""
+        if self.scanning:
+            await ctx.send("訊息歸檔: 已經在掃描了")
+            return
+        self.scan_task = asyncio.create_task(self.scan())
+        await ctx.send("訊息歸檔: 開始掃描過去的訊息，進度會顯示在終端機，掃完會在這裡通知")
+
+    @archive.command()
+    async def stop(self, ctx: commands.Context):
+        """停止掃描，進度會保留"""
+        if not self.scanning:
+            await ctx.send("訊息歸檔: 沒有在掃描")
+            return
+        self.scan_task.cancel()
+        await ctx.send("訊息歸檔: 已停止掃描，下次用 `!archive start` 會從停的地方接著掃")
+
+    @archive.command()
+    async def omikuji(self, ctx: commands.Context, action: str = ""):
+        """從歸檔的訊息找出舊的求籤結果；加上 save 才會寫進 data.db"""
+        found = await asyncio.to_thread(
+            archive_db.find_omikuji, settings['id']['channel']['bot']['chat'], self.bot.user.id, "【求籤結果】"
+        )
+        names = {f"{omikuji['url']}.png": omikuji['name'] for omikuji in settings['image']['omikuji']}
+
+        rows = [
+            (omikuji['message_id'], omikuji['user_id'], names[omikuji['image']], archive_db.get_id_time(omikuji['message_id']))
+            for omikuji in found if omikuji['user_id'] and omikuji['image'] in names
+        ]
+        unknown_images = Counter(omikuji['image'] for omikuji in found if omikuji['image'] not in names)
+        unknown_users = sum(1 for omikuji in found if omikuji['image'] in names and not omikuji['user_id'])
+
+        lines = [f"求籤紀錄: 找到 {len(found):,} 次求籤，認得出 {len(rows):,} 次，共 {len({row[1] for row in rows}):,} 人"]
+        lines += [f"- {name}：{count:,} 次" for name, count in sorted(Counter(row[2] for row in rows).items())]
+        if unknown_users:
+            lines.append(f"- 不知道是誰求的：{unknown_users:,} 次")
+        lines += [f"- 不認得的籤：{count:,} 次，圖片 <{image}>" for image, count in unknown_images.most_common(5)]
+
+        if action == "save":
+            added = db.save_omikuji_rows(rows)
+            lines.append(f"已寫進 {db.DB_PATH}：新增 {added:,} 次，其他 {len(rows) - added:,} 次原本就有")
+        else:
+            lines.append("還沒有寫入，確認數字沒問題後用 `!archive omikuji save` 寫入")
+        await ctx.send("\n".join(lines)[:2000])
+
+
+async def setup(bot: MyBot):
+    await bot.add_cog(ArchiveCog(bot))

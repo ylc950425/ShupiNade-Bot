@@ -67,7 +67,8 @@ class MyBot(commands.Bot):
         return self.get_guild(settings['id']['guild'])
 
     def __init__(self):
-        super().__init__(command_prefix="!", intents=discord.Intents.all())
+        # enable_debug_events: 讓訊息歸檔(cogs/archive.py)收得到 Discord 的原始資料
+        super().__init__(command_prefix="!", intents=discord.Intents.all(), enable_debug_events=True)
         self.session: aiohttp.ClientSession | None = None
 
         # 讓按鈕、表單回報錯誤時找得到 bot
