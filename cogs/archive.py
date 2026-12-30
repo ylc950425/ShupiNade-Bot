@@ -20,7 +20,7 @@ PANEL_CHANNEL_ID = settings['id']['channel']['bot']['panel']
 
 # 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
 ARCHIVE_EVENT = re.compile(
-    r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE|DELETE)|GUILD_(MEMBER|ROLE|BAN)_[A-Z]+|GUILD_(EMOJIS|STICKERS)_UPDATE|GUILD_AUDIT_LOG_ENTRY_CREATE)"'
+    r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE|DELETE)|GUILD_(MEMBER|ROLE|BAN)_[A-Z]+|GUILD_(EMOJIS|STICKERS)_UPDATE|INVITE_(CREATE|DELETE)|GUILD_AUDIT_LOG_ENTRY_CREATE)"'
 )
 
 # 有訊息的頻道類型：文字、語音、公告、舞台
@@ -174,6 +174,12 @@ class ArchiveCog(MyCog):
             case "GUILD_STICKERS_UPDATE":
                 guild_db.save_all_stickers(data['stickers'])
 
+            case "INVITE_CREATE":
+                guild_db.save_invite(data)
+
+            case "INVITE_DELETE":
+                guild_db.mark_invite_deleted(data['code'])
+
             case "GUILD_BAN_ADD":
                 guild_db.save_ban(data)
 
@@ -229,7 +235,7 @@ class ArchiveCog(MyCog):
     # -----------------------------------------------------------------------
 
     async def save_guild_info(self):
-        """儲存伺服器目前的成員、身份組、表符、貼圖、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
+        """儲存伺服器目前的成員、身份組、表符、貼圖、邀請連結、封鎖名單、審核日誌。回傳: 沒有權限而抓不到的項目"""
         http = self.bot.http
 
         async def save_members():
@@ -248,6 +254,9 @@ class ArchiveCog(MyCog):
         async def save_stickers():
             guild_db.save_all_stickers(await http.get_all_guild_stickers(GUILD_ID))
 
+        async def save_invites():
+            guild_db.save_all_invites(await http.invites_from(GUILD_ID))
+
         async def save_bans():
             bans, after = [], 0
             while page := await http.get_bans(GUILD_ID, 1000, after=after):
@@ -264,7 +273,7 @@ class ArchiveCog(MyCog):
 
         missing = []
         for name, save in (("成員", save_members), ("身份組", save_roles), ("表符", save_emojis),
-                           ("貼圖", save_stickers), ("封鎖名單", save_bans), ("審核日誌", save_audit_logs)):
+                           ("貼圖", save_stickers), ("邀請連結", save_invites), ("封鎖名單", save_bans), ("審核日誌", save_audit_logs)):
             try:
                 await save()
             except discord.Forbidden:

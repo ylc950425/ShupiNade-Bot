@@ -185,6 +185,22 @@ def init_db() -> bool:
                 )
                 """
             )
+            # 邀請連結：user_id 是誰建立的，沒有附是 NULL；expires_at 是 NULL 代表永久，max_uses 是 0 代表不限次數
+            # 被刪除或失效的只會填上 deleted_at。沒有「管理伺服器」的權限時，掃描抓不到 created_at 和 max_uses，會是 NULL
+            conn.execute(
+                """
+                CREATE TABLE invite (
+                    code       TEXT    PRIMARY KEY,
+                    user_id    INTEGER,
+                    channel_id INTEGER,
+                    created_at INTEGER,
+                    expires_at INTEGER,
+                    max_uses   INTEGER,
+                    deleted_at INTEGER,
+                    raw        BLOB    NOT NULL
+                )
+                """
+            )
             # 封鎖：被封鎖過的人每人一筆，現在還在封鎖中的 unbanned_at 是 NULL
             # Discord 的封鎖名單沒有附時間，掃描前就被封鎖的人 banned_at 是 NULL
             conn.execute(
@@ -648,6 +664,48 @@ def save_all_stickers(stickers: list[dict]):
             "UPDATE sticker SET deleted_at = ? WHERE sticker_id = ?",
             [(int(time.time()), row["sticker_id"]) for row in rows if row["sticker_id"] not in sticker_ids]
         )
+
+
+# ---------------------------------------------------------------------------
+# 邀請連結
+# ---------------------------------------------------------------------------
+
+def _insert_invite(conn, invite: dict):
+    # 即時的通知附的是頻道 ID，掃描抓到的是頻道的資料
+    channel_id = invite.get("channel_id") or (invite.get("channel") or {}).get("id")
+    conn.execute(
+        "INSERT INTO invite (code, user_id, channel_id, created_at, expires_at, max_uses, raw) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (code) DO UPDATE SET created_at = COALESCE(excluded.created_at, created_at), "
+        "max_uses = COALESCE(excluded.max_uses, max_uses), deleted_at = NULL, raw = excluded.raw",
+        (invite["code"], int(invite["inviter"]["id"]) if invite.get("inviter") else None, int(channel_id) if channel_id else None,
+         _get_timestamp(invite.get("created_at")), _get_timestamp(invite.get("expires_at")), invite.get("max_uses"), _pack(invite))
+    )
+
+
+def save_invite(invite: dict):
+    """儲存一個剛建立的邀請連結"""
+    with get_connection(DB_PATH) as conn:
+        _insert_invite(conn, invite)
+
+
+def save_all_invites(invites: list[dict]):
+    """儲存伺服器目前有效的全部邀請連結，不在裡面的都記成已經失效(過期的填過期時間，其他的填這次發現的時間)"""
+    codes = {invite["code"] for invite in invites}
+    now = int(time.time())
+    with get_connection(DB_PATH) as conn:
+        for invite in invites:
+            _insert_invite(conn, invite)
+        rows = conn.execute("SELECT code FROM invite WHERE deleted_at IS NULL").fetchall()
+        conn.executemany(
+            "UPDATE invite SET deleted_at = MIN(?, COALESCE(expires_at, ?)) WHERE code = ?",
+            [(now, now, row["code"]) for row in rows if row["code"] not in codes]
+        )
+
+
+def mark_invite_deleted(code: str):
+    """邀請連結被刪除：記下刪除的時間，其他資料不刪"""
+    with get_connection(DB_PATH) as conn:
+        conn.execute("UPDATE invite SET deleted_at = ? WHERE code = ? AND deleted_at IS NULL", (int(time.time()), code))
 
 
 # ---------------------------------------------------------------------------
