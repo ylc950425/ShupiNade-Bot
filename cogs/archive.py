@@ -20,7 +20,7 @@ PANEL_CHANNEL_ID = settings['id']['channel']['bot']['panel']
 
 # 要歸檔的 gateway 事件(Discord 即時通知 bot 的原始資料)，其他事件不用解析
 ARCHIVE_EVENT = re.compile(
-    r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE)|GUILD_(MEMBER|ROLE|BAN)_[A-Z]+|GUILD_(EMOJIS|STICKERS)_UPDATE|GUILD_AUDIT_LOG_ENTRY_CREATE)"'
+    r'"t":\s*"(MESSAGE_[A-Z_]+|(CHANNEL|THREAD)_(CREATE|UPDATE|DELETE)|GUILD_(MEMBER|ROLE|BAN)_[A-Z]+|GUILD_(EMOJIS|STICKERS)_UPDATE|GUILD_AUDIT_LOG_ENTRY_CREATE)"'
 )
 
 # 有訊息的頻道類型：文字、語音、公告、舞台
@@ -152,6 +152,9 @@ class ArchiveCog(MyCog):
 
             case "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE":
                 guild_db.save_channels([data])
+
+            case "CHANNEL_DELETE" | "THREAD_DELETE":
+                guild_db.mark_channel_deleted(int(data['id']))
 
             case "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE":
                 guild_db.save_member(data)
@@ -298,6 +301,9 @@ class ArchiveCog(MyCog):
         channels = await self.bot.http.get_all_guild_channels(GUILD_ID)
         active_threads = (await self.bot.http.get_active_threads(GUILD_ID))['threads']
         guild_db.save_channels(channels + active_threads)
+        # 抓到的清單沒有 bot 看不到的頻道，要加上 bot 記得的頻道(包含看不到的)，才知道哪些真的被刪除
+        channel_ids = {int(channel['id']) for channel in channels}
+        guild_db.mark_missing_channels_deleted(channel_ids | {channel.id for channel in self.guild.channels})
 
         targets = []
         for channel in channels:

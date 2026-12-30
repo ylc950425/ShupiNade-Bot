@@ -88,7 +88,7 @@
 
 ### 訊息歸檔 (`archive.py`)
 - **即時歸檔**：伺服器的新訊息（含 Bot 發的）當下就存進 `data/guild.db`。編輯過的訊息會保留每個舊版本；被刪除的訊息只記下刪除時間，內容會留著。私訊和後台頻道不歸檔
-- **伺服器資料**：成員、身份組、頻道、表符、貼圖、封鎖、審核日誌有變動時，當下就更新 `data/guild.db`。離開的成員和被刪除的身份組、表符、貼圖會留著紀錄；原本就有的資料，要掃描過一次才會存進去
+- **伺服器資料**：成員、身份組、頻道、表符、貼圖、封鎖、審核日誌有變動時，當下就更新 `data/guild.db`。前五種的資料變更前後的值，都會記在 `change_log`。離開的成員和被刪除的身份組、頻道、表符、貼圖會留著紀錄；原本就有的資料，要掃描過一次才會存進去
 - **附件**：成員新發的附件會下載到 `data/attachments/`，依月份分資料夾。最多占用 9 GB（`cogs/archive.py` 的 `ATTACHMENT_LIMIT`），到上限時會通知後台頻道，之後放不下的附件不再下載。刪掉或搬走舊的月份資料夾後，要重新載入 `archive` 模組才會重新計算用量
 - **掃描過去的訊息**：在後台頻道用 `!archive start` 開始，會掃過 Bot 看得到的所有頻道和討論串（含封存的，後台頻道除外），同時存下成員、身份組、表符、貼圖、封鎖名單、審核日誌。每次抓 100 則，中斷後再執行會從停的地方接著掃；Bot 離線期間漏掉的訊息，也是再執行一次就會補上
 - **補登舊的求籤**：掃完之後用 `!archive omikuji` 從歸檔的訊息找出以前的求籤結果，確認數字後再寫進 `data/game.db`
@@ -380,13 +380,23 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `member` | 成員，每人一筆，含已離開但發言過的人和 webhook | `user_id`、`name`（帳號名稱）、`display_name`（帳號的顯示名稱）、`nick`（在這個伺服器的暱稱）、`is_bot`、`in_guild`（現在還在伺服器是 1）、`joined_at`（加入時間）、`left_at`（離開時間，不知道是 NULL）、`last_sent_at`（最後發言時間，沒有發言過是 NULL）、`raw`（已經離開、沒有成員資料的人是 NULL） |
 | `role` | 身份組，每個一筆，含已刪除的 | `role_id`、`name`、`color`（顏色，十進位的色碼）、`position`（排列順序，數字越大越上面）、`deleted_at`（沒有被刪除是 NULL）、`raw` |
 | `member_role` | 誰有哪個身份組，每人的每個身份組一筆，離開的人保留離開前的身份組 | `user_id`、`role_id` |
-| `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`scanned_message_id`（掃描到哪一則，還沒掃過是 0）、`raw` |
+| `channel` | 頻道和討論串 | `channel_id`、`name`、`type`、`parent_id`、`scanned_message_id`（掃描到哪一則，還沒掃過是 0）、`deleted_at`（沒有被刪除是 NULL）、`raw`。頻道被刪除時，裡面的討論串會一起標上，訊息不會 |
 | `emoji` | 自訂表符，每個一筆，含已刪除的 | `emoji_id`、`name`、`animated`（動態的是 1）、`user_id`（誰上傳的，不知道是 NULL）、`deleted_at`、`raw` |
 | `sticker` | 貼圖，每個一筆，含已刪除的 | `sticker_id`、`name`、`user_id`（誰上傳的，不知道是 NULL）、`deleted_at`、`raw` |
 | `ban` | 封鎖，被封鎖過的人每人一筆 | `user_id`、`reason`、`banned_at`（封鎖時間，掃描前就被封鎖的是 NULL）、`unbanned_at`（解除時間，還在封鎖中是 NULL）、`raw` |
 | `audit_log` | 審核日誌，每個動作一筆。Discord 只保留 45 天，這裡會一直留著 | `entry_id`、`user_id`（誰做的）、`target_id`（對誰或哪個頻道、身份組等做的）、`action_type`（Discord 的動作編號，22 是封鎖成員）、`created_at`、`reason`、`raw` |
+| `change_log` | 變更紀錄，成員、身份組、頻道、表符、貼圖的資料有變時，每個項目一筆。訊息的舊版本在 `message_edit` | `id`、`kind`（哪一種，和資料表同名，例如 `member`）、`item_id`（成員、頻道等的 ID）、`field`（哪個項目）、`before`（變更前）、`after`（變更後）、`changed_at` |
 
-> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時被刪除的身份組、表符、貼圖和被解除的封鎖，時間記的是下次掃描發現的時間。
+> `raw` 都是 Discord 給的整包原始資料，用 zlib 壓縮的 JSON，放沒有拆成欄位的資訊。Bot 離線時的變動，時間記的是下次掃描發現的時間；離線時改了好幾次的，只會記到最後的結果。離線時被刪除的討論串不會標上 `deleted_at`，除非所在的頻道也被刪除。
+
+`change_log` 的 `field`：
+
+| `kind` | `field` |
+|--------|---------|
+| `member` | `name`、`display_name`、`nick`、`joined_at`，和 `member` 的欄位相同；`in_guild` 是離開（1 變 0）和再加入（0 變 1）；`role` 是身份組，得到時 `after` 是身份組 ID，失去時 `before` 是身份組 ID；帳號的其他資料前面加 `user_`，例如 `avatar` 是在這個伺服器的頭像、`user_avatar` 是帳號的頭像（只有圖片的代號） |
+| 其他 | Discord 給的項目名稱，例如頻道的 `name`、`topic`、`permission_overwrites`（權限），身份組的 `color`、`permissions` |
+
+> 排列順序和 Discord 自動更新的項目（例如頻道的最後一則訊息）不記，完整清單是 `utils/guild_db.py` 的 `IGNORED_FIELDS`。Bot 看不到的頻道，Discord 會把名稱等資料遮掉，所以變成看不到時會保留之前存的資料。
 
 ---
 
