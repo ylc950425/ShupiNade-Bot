@@ -348,6 +348,8 @@ def _get_member_fields(member: dict) -> dict:
     primary_guild = fields.get("user_primary_guild")
     if primary_guild and not primary_guild.get("identity_enabled"):
         fields["user_primary_guild"] = None
+    # 這個伺服器專用的頭像裝飾：沒有戴的人整個項目都不會附，補成 None 才比得出戴上和拿掉
+    fields.setdefault("avatar_decoration_data", None)
     return _get_fields(fields)
 
 
