@@ -499,15 +499,18 @@ class ArchiveCog(MyCog):
 
         return added
 
-    async def scan(self):
-        """掃描伺服器的資料和訊息，掃描途中重新連線過的話，掃完後再掃一次"""
+    async def scan(self, auto: bool = False):
+        """掃描伺服器的資料和訊息，掃描途中重新連線過的話，掃完後再掃一次
+
+        auto: 是不是啟動時的自動掃描，是的話掃完只印在終端機，有抓不到的項目才通知後台頻道
+        """
         while True:
             self.rescan_needed = False
-            await self.scan_once()
+            await self.scan_once(auto)
             if not self.rescan_needed:
                 break
 
-    async def scan_once(self):
+    async def scan_once(self, auto: bool):
         """掃描伺服器所有頻道和討論串的訊息，中斷後再執行會從上次的地方接著掃"""
         try:
             start_time = time.monotonic()
@@ -537,8 +540,9 @@ class ArchiveCog(MyCog):
             if self.thread_errors:
                 text += f"\n封存的討論串抓取失敗，下次掃描會重試：{'、'.join(self.thread_errors[:20])}"
             func.time_print(text)
-            await self.wait_for_guild()
-            await self.retry(self.panel_channel.send, f"{text}\n{self.get_status_text()}"[:2000])
+            if not auto or self.info_errors or self.thread_errors or self.scan_errors:
+                await self.wait_for_guild()
+                await self.retry(self.panel_channel.send, f"{text}\n{self.get_status_text()}"[:2000])
 
         except Exception as e:
             await self.report_error(e)
@@ -553,7 +557,7 @@ class ArchiveCog(MyCog):
                 func.time_print("伺服器紀錄: 掃描途中重新連線，掃完後會再掃一次")
             elif any(guild_db.get_scan_progress().values()):
                 func.time_print("伺服器紀錄: bot 已連線，自動掃描離線時漏掉的訊息")
-                self.scan_task = asyncio.create_task(self.scan())
+                self.scan_task = asyncio.create_task(self.scan(auto=True))
         except Exception as e:
             await self.report_error(e)
 
