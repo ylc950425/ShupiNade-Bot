@@ -110,7 +110,7 @@ class ArchiveCog(MyCog):
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def retry(self, request, *args):
-        """執行需要連線的 async 函式，連線失敗或 Discord 暫時出錯時等一下再試"""
+        """執行需要連線的 async 函式，連線失敗或 Discord 暫時出錯時等一下再重試"""
         for delay in RETRY_DELAYS:
             try:
                 return await request(*args)
@@ -118,7 +118,7 @@ class ArchiveCog(MyCog):
                 # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用；429 是請求太多暫時被擋，等一下就好
                 if isinstance(e, (aiohttp.ClientResponseError, discord.HTTPException)) and e.status < 500 and e.status != 429:
                     raise
-                func.time_print(f"伺服器紀錄: 連線失敗 ({type(e).__name__})，{delay} 秒後再試")
+                func.time_print(f"伺服器紀錄: 連線失敗 ({type(e).__name__})，{delay} 秒後重試")
             await asyncio.sleep(delay)
         return await request(*args)
 
@@ -358,7 +358,7 @@ class ArchiveCog(MyCog):
             try:
                 await self.retry(save)
             except Exception as e:
-                # 其中一項失敗時照常掃描訊息，下次掃描時會再試
+                # 其中一項失敗時照常掃描訊息，下次掃描時會重試
                 self.info_errors.append((name, get_error_reason(e)))
                 if not isinstance(e, discord.Forbidden):
                     print_error("archive.ArchiveCog.save_guild_info", e)
@@ -526,16 +526,16 @@ class ArchiveCog(MyCog):
                     if added:
                         func.time_print(f"伺服器紀錄: ({i}/{len(targets)}) {channel['name']} 掃完了，新增 {added:,} 則")
                 except Exception as e:
-                    # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會再試
+                    # 其中一個頻道失敗時繼續掃其他頻道，下次執行時會重試
                     self.scan_errors.append((channel['name'], get_error_reason(e)))
                     print_error("archive.ArchiveCog.scan", e)
 
             minutes = (time.monotonic() - start_time) / 60
             text = f"伺服器紀錄: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
             if self.info_errors:
-                text += f"\n沒抓到的伺服器資料，下次掃描會再試：{'、'.join(f'{name} ({error})' for name, error in self.info_errors)}"
+                text += f"\n沒抓到的伺服器資料，下次掃描會重試：{'、'.join(f'{name} ({error})' for name, error in self.info_errors)}"
             if self.thread_errors:
-                text += f"\n封存的討論串抓取失敗，下次掃描會再試：{'、'.join(self.thread_errors[:20])}"
+                text += f"\n封存的討論串抓取失敗，下次掃描會重試：{'、'.join(self.thread_errors[:20])}"
             func.time_print(text)
             await self.wait_for_guild()
             await self.retry(self.panel_channel.send, f"{text}\n{self.get_status_text()}"[:2000])

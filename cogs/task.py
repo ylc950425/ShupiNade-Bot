@@ -89,7 +89,7 @@ class TaskCog(MyCog):
             if asyncio.current_task().cancelling():
                 raise asyncio.CancelledError
             if self.voice_error_reported:
-                func.time_print(f"語音頻道: 加入失敗 ({type(e).__name__})，1 分鐘後再試")
+                func.time_print(f"語音頻道: 加入失敗 ({type(e).__name__})，1 分鐘後重試")
             else:
                 self.voice_error_reported = True
                 await self.report_error(e)
