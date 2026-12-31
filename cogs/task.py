@@ -61,6 +61,8 @@ class TaskCog(MyCog):
             current = self.guild.voice_client
             if current and current.is_connected() and me.voice and me.voice.channel == channel:
                 self.voice_client = current
+                # discord.py 也可能在背景加入成功，不會經過下面的加入步驟
+                self.voice_error_reported = False
                 return
 
             # 重新登入 Discord 後，discord.py 會忘記原本的語音連線(guild.voice_client 變成 None)，但那條連線還沒關
