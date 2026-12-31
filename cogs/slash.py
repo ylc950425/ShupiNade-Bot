@@ -2,10 +2,9 @@ import discord
 from discord import ui, app_commands, Interaction
 from discord.ext import commands
 from utils.classes import MyBot, MyCog, MyView, MyModal
-from utils.commands_group import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup, VcCommandsGroup
+from utils.commands_group import SettingsCommandsGroup, MessageCommandsGroup, FunctionCommandsGroup, ConvertCommandsGroup
 import utils.functions as func
 import emoji
-import asyncio
 
 
 settings = func.read_json("settings")
@@ -231,7 +230,6 @@ class SlashCog(MyCog):
 
     settingsCommandsGroup = SettingsCommandsGroup()
     messageCommandsGroup = MessageCommandsGroup()
-    vcCommandsGroup = VcCommandsGroup()
     functionCommandsGroup = FunctionCommandsGroup()
 
     convertCommandsGroup = ConvertCommandsGroup()
@@ -313,43 +311,6 @@ class SlashCog(MyCog):
             await interaction.response.send_message(content="已發送訊息", ephemeral=True)
 
             func.time_print(f"斜線指令觸發: emoji-credit | 使用者: {interaction.user.name}")
-
-        except Exception as e:
-            await self.report_error(e)
-
-
-    @vcCommandsGroup.command(name="connect", description="將bot加入語音頻道")
-    async def connect_vc(self, interaction: Interaction, 語音頻道: discord.VoiceChannel):
-        try:
-            vc_channel = 語音頻道
-            await vc_channel.connect(self_deaf=True)
-            await interaction.response.send_message("已連接語音頻道", ephemeral=True)
-
-            func.time_print(f"斜線指令觸發: connect | 使用者: {interaction.user.name}")
-
-        except asyncio.TimeoutError:
-            await interaction.response.send_message("超時，無法連接", ephemeral=True)
-        except discord.ClientException:
-            await interaction.response.send_message("已經在一個語音頻道中", ephemeral=True)
-
-        except Exception as e:
-            await self.report_error(e)
-
-    @vcCommandsGroup.command(name="disconnect", description="將bot退出語音頻道")
-    async def disconnect_vc(self, interaction: Interaction):
-        try:
-            if self.guild.voice_client:
-                await self.guild.voice_client.disconnect()
-                message = "已退出語音頻道"
-            else:
-                message = "非連接語音頻道狀態"
-
-            await interaction.response.send_message(message, ephemeral=True)
-
-            func.time_print(f"斜線指令觸發: disconnect | 使用者: {interaction.user.name}")
-
-        except asyncio.TimeoutError:
-            await interaction.response.send_message("超時，無法退出", ephemeral=True)
 
         except Exception as e:
             await self.report_error(e)

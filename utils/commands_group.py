@@ -48,12 +48,6 @@ class MessageCommandsGroup(MyCommandGroup):
         super().__init__(name="message", description="訊息指令")
 
 
-# 語音頻道指令
-class VcCommandsGroup(MyCommandGroup):
-    def __init__(self):
-        super().__init__(name="voice-channel", description="語音頻道指令")
-
-
 # 設定指令
 class SettingsCommandsGroup(MyCommandGroup):
     def __init__(self):

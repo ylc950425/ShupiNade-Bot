@@ -59,6 +59,8 @@
 
 > kanade 專屬任務僅在 `settings.json` 的 `guild.kanade` 為 `true` 時啟用。
 
+**長駐語音頻道**：Bot 上線時自動加入 `settings.json` 的 `id.channel.bot.voice` 指定的語音頻道（拒聽），之後每分鐘檢查一次，被踢出、斷線或被移到別的語音頻道時會重新加入。加入失敗時每分鐘再試，後台頻道只會收到第一次的錯誤，成功加入後才會再回報。沒有設定這個欄位就不會加入；原本有設定、改成 `null` 之後，要重啟 Bot 才會離開語音頻道
+
 ### YouTube 頻道監控 (`youtube.py`)
 透過 YouTube Data API v3 監控指定頻道，每分鐘輪詢一次；表定開台時間 30 分鐘內改為每 5 秒輪詢一次以即時偵測開台：
 
@@ -97,7 +99,7 @@
 > 過去的附件只會記錄檔名、大小、格式，不會下載（一天內的除外，見上面的附件）。抓不到的有：Bot 沒有權限看的頻道、掃描前就已經刪除的訊息。
 
 ### 斜線指令與工具 (`slash.py`)
-- 身份組領取設定面板、訊息管理、語音頻道連線、溫度單位換算等，詳見[指令一覽](#指令一覽)
+- 身份組領取設定面板、訊息管理、溫度單位換算等，詳見[指令一覽](#指令一覽)
 - 服務台按鈕：用戶點擊後建立專屬討論串並通知管理員
 - 右鍵選單「忘記切輸入法轉換器」：將選取訊息以注音鍵位還原成正確中文（透過 Google Input Tools API）
 
@@ -172,7 +174,7 @@ pip install -r requirements.txt
 或手動安裝：
 
 ```bash
-pip install discord.py python-dotenv pytchat httpx emoji PyNaCl
+pip install discord.py python-dotenv pytchat httpx emoji PyNaCl davey
 ```
 
 | 套件 | 用途 |
@@ -182,7 +184,7 @@ pip install discord.py python-dotenv pytchat httpx emoji PyNaCl
 | `pytchat` | 讀取 YouTube 直播聊天室 |
 | `httpx` | 供 pytchat 聊天室監測使用的 HTTP 客戶端（程式中自訂相容處理） |
 | `emoji` | 驗證 Unicode 表符格式 |
-| `PyNaCl` | 語音頻道連線相依套件（discord.py 語音功能需要） |
+| `PyNaCl`、`davey` | 語音頻道連線相依套件（discord.py 語音功能需要，少一個就無法加入語音頻道） |
 
 ---
 
@@ -266,7 +268,8 @@ Bot 執行期間可於終端機輸入指令熱重載模組（`<模組名>` 為 `
             "bot": {
                 "chat": Bot對話頻道ID,
                 "game": 遊戲指令頻道ID,
-                "panel": Bot後台頻道ID       // 上線通知與錯誤回報
+                "panel": Bot後台頻道ID,      // 上線通知與錯誤回報
+                "voice": 掛機用的語音頻道ID   // Bot 上線後會一直待在這裡，可設為 null
             },
             "chat": {
                 "lobby": 大廳頻道ID,         // 每日推薦歌曲發送至此
@@ -459,13 +462,6 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 | `/message send <頻道> <訊息內容>` | 以 Bot 身份發送訊息至指定頻道 |
 | `/message edit <訊息連結> <訊息內容>` | 編輯 Bot 發送過的訊息 |
 | `/message emoji-credit <圖片連結> <作者> <來源連結> [備註]` | 發送表符出處 Embed |
-
-#### `/voice-channel` — 語音頻道
-
-| 指令 | 說明 |
-|------|------|
-| `/voice-channel connect <頻道>` | 將 Bot 加入語音頻道 |
-| `/voice-channel disconnect` | 將 Bot 退出語音頻道 |
 
 #### `/func convert` — 換算工具
 
