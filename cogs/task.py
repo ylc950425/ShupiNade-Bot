@@ -82,14 +82,14 @@ class TaskCog(MyCog):
                 raise
             # 不是真的被取消：加入的途中換了語音伺服器，discord.py 會取消這次加入，自己在背景重新加入
             # 這裡不擋下來的話，每分鐘的檢查會整個停掉
-            func.time_print("語音頻道: 加入途中換了語音伺服器，一分鐘後再檢查")
+            func.time_print("語音頻道: 加入途中換了語音伺服器，1 分鐘後再檢查")
 
         except Exception as e:
             # 加入逾時也會等待語音斷線，和上面一樣要自己停下來
             if asyncio.current_task().cancelling():
                 raise asyncio.CancelledError
             if self.voice_error_reported:
-                func.time_print(f"語音頻道: 加入失敗 ({type(e).__name__})，一分鐘後再試")
+                func.time_print(f"語音頻道: 加入失敗 ({type(e).__name__})，1 分鐘後再試")
             else:
                 self.voice_error_reported = True
                 await self.report_error(e)

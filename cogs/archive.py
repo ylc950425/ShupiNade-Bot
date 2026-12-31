@@ -40,7 +40,7 @@ DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=
 
 # 連線失敗或 Discord 暫時出錯時，每次重試前等幾秒，全部用完還是失敗才算失敗
 RETRY_DELAYS = (5, 15, 30, 60, 120)
-# bot 重啟時，這段時間內還沒下載到的附件會重新下載(附件的網址大約一天後失效)
+# bot 重啟時，這段時間內還沒下載到的附件會重新下載(附件的網址大約 1 天後失效)
 PENDING_ATTACHMENT_AGE = t.timedelta(days=1)
 
 # 即時歸檔連續出錯時(例如磁碟滿了)，送到後台頻道的間隔(秒)，不限制的話每則新訊息都會送一次
