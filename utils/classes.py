@@ -36,7 +36,7 @@ async def send_error_to_panel(bot: "MyBot | None", method_path: str, error_text:
     try:
         # Discord 單則訊息上限為 2000 字，太長時保留開頭(出錯的那一行)和結尾(錯誤內容)
         if len(error_text) > 1800:
-            error_text = f"{error_text[:600]}\n……（中間省略）……\n{error_text[-1200:]}"
+            error_text = f"{error_text[:600]}\n…… (中間省略) ……\n{error_text[-1200:]}"
         error_text = error_text.replace("```", "'''")
 
         channel = bot.get_channel(settings['id']['channel']['bot']['panel'])

@@ -118,7 +118,7 @@ class ArchiveCog(MyCog):
                 # 4xx 是請求本身有問題，例如附件已經被刪除，重試也沒有用；429 是請求太多暫時被擋，等一下就好
                 if isinstance(e, (aiohttp.ClientResponseError, discord.HTTPException)) and e.status < 500 and e.status != 429:
                     raise
-                func.time_print(f"伺服器紀錄: 連線失敗（{type(e).__name__}），{delay} 秒後再試")
+                func.time_print(f"伺服器紀錄: 連線失敗 ({type(e).__name__})，{delay} 秒後再試")
             await asyncio.sleep(delay)
         return await request(*args)
 
@@ -277,7 +277,7 @@ class ArchiveCog(MyCog):
         if self.attachment_total + attachment['size'] > ATTACHMENT_LIMIT:
             if not self.limit_reported:
                 await self.panel_channel.send(
-                    f"伺服器紀錄: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載（訊息內容照常歸檔）"
+                    f"伺服器紀錄: 附件已經占用 {format_size(self.attachment_total)}，到達上限 {format_size(ATTACHMENT_LIMIT)}，放不下的附件不會下載 (訊息內容照常歸檔)"
                 )
                 self.limit_reported = True
             return
@@ -533,7 +533,7 @@ class ArchiveCog(MyCog):
             minutes = (time.monotonic() - start_time) / 60
             text = f"伺服器紀錄: 掃描完成，新增 {total:,} 則，花了 {minutes:.1f} 分鐘"
             if self.info_errors:
-                text += f"\n沒抓到的伺服器資料，下次掃描會再試：{'、'.join(f'{name}（{error}）' for name, error in self.info_errors)}"
+                text += f"\n沒抓到的伺服器資料，下次掃描會再試：{'、'.join(f'{name} ({error})' for name, error in self.info_errors)}"
             if self.thread_errors:
                 text += f"\n封存的討論串抓取失敗，下次掃描會再試：{'、'.join(self.thread_errors[:20])}"
             func.time_print(text)
@@ -572,7 +572,7 @@ class ArchiveCog(MyCog):
         if self.scan_task:
             lines.append(f"- 這次掃描已掃完的頻道和討論串：{self.finished_count:,} 個")
         if self.scan_errors:
-            names = "、".join(f"{name}（{error}）" for name, error in self.scan_errors[:20])
+            names = "、".join(f"{name} ({error})" for name, error in self.scan_errors[:20])
             lines.append(f"- 沒掃到的頻道和討論串：{len(self.scan_errors)} 個，{names}{'……' if len(self.scan_errors) > 20 else ''}")
         return "\n".join(lines)[:1800]  # Discord 單則訊息上限為 2000 字
 
