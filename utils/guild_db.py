@@ -43,6 +43,8 @@ IGNORED_FIELDS = {
     "last_message_id", "last_pin_timestamp", "message_count", "member_count", "total_message_sent", "archive_timestamp", "version",
     # 表符、貼圖的上傳者，和 bot 自己在討論串裡的狀態
     "user", "member",
+    # 和其他項目重複的：clan 是 primary_guild(伺服器標籤)的舊名稱，display_name 和 global_name 一樣，flags(帳號的徽章)和 public_flags 一樣
+    "user_clan", "user_display_name", "user_flags",
 }
 # 值是時間字串的項目，存進 change_log 時換成 Unix 時間
 TIME_FIELDS = {"joined_at", "premium_since", "communication_disabled_until"}
@@ -315,6 +317,9 @@ def _get_fields(data: dict) -> dict:
         elif field == "permission_overwrites":
             # 順序沒有意義，排好才不會因為順序不同當成有變
             value = sorted(value, key=lambda overwrite: int(overwrite["id"]))
+        elif field == "colors":
+            # 身份組的主要顏色和 color 一樣，只留漸層用的其他顏色
+            value = {key: color for key, color in value.items() if key != "primary_color"}
 
         if isinstance(value, (dict, list)):
             value = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -322,12 +327,28 @@ def _get_fields(data: dict) -> dict:
     return fields
 
 
+def _drop_empty(value):
+    """拿掉 dict 裡是 null 的項目，全部都是 null 就當成 None
+
+    掃描和即時通知的格式不一樣，沒有的項目有時候寫成 null，有時候整個不寫；expires_at 則是有些資料只有即時通知才附
+    """
+    if not isinstance(value, dict):
+        return value
+    items = {key: _drop_empty(item) for key, item in value.items() if key != "expires_at"}
+    return {key: item for key, item in items.items() if item is not None} or None
+
+
 def _get_member_fields(member: dict) -> dict:
     """和 _get_fields() 一樣，帳號的資料前面加上 user_，和成員在這個伺服器的資料分開(例如兩邊都有 avatar)"""
     names = {"username": "name", "global_name": "display_name"}
     user = {names.get(field, f"user_{field}"): value for field, value in member["user"].items()}
     # 身份組另外比對 member_role
-    return _get_fields({field: value for field, value in member.items() if field != "roles"} | user)
+    fields = {field: _drop_empty(value) for field, value in (member | user).items() if field != "roles"}
+    # 沒有顯示伺服器標籤時，掃描抓到的是 null，即時通知則是附上 identity_enabled 是 false 的資料
+    primary_guild = fields.get("user_primary_guild")
+    if primary_guild and not primary_guild.get("identity_enabled"):
+        fields["user_primary_guild"] = None
+    return _get_fields(fields)
 
 
 def _get_message_fields(message: dict) -> dict:

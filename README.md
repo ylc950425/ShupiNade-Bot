@@ -399,9 +399,9 @@ SQLite 資料庫，由 `utils/guild_db.py` 存取，存放伺服器的資料，�
 |--------|---------|
 | `message` | `content` 是內容；`attachments` 是附件 ID 的清單（JSON），檔名等在 `attachment`，被成員移除的附件也還查得到。連結預覽等其他變動不記 |
 | `member` | `name`、`display_name`、`nick`、`joined_at`，和 `member` 的欄位相同；`in_guild` 是離開（1 變 0）和再加入（0 變 1）；`role` 是身份組，得到時 `after` 是身份組 ID，失去時 `before` 是身份組 ID；帳號的其他資料前面加 `user_`，例如 `avatar` 是在這個伺服器的頭像、`user_avatar` 是帳號的頭像（只有圖片的代號） |
-| 其他 | Discord 給的項目名稱，例如頻道的 `name`、`topic`、`permission_overwrites`（權限），身份組的 `color`、`permissions` |
+| 其他 | Discord 給的項目名稱，例如頻道的 `name`、`topic`、`permission_overwrites`（權限），身份組的 `color`（主要的顏色）、`colors`（漸層用的第二、第三個顏色）、`permissions` |
 
-> 排列順序和 Discord 自動更新的項目（例如頻道的最後一則訊息）不記，完整清單是 `utils/guild_db.py` 的 `IGNORED_FIELDS`。Bot 看不到的頻道，Discord 會把名稱等資料遮掉，所以變成看不到時會保留之前存的資料。
+> 排列順序和 Discord 自動更新的項目（例如頻道的最後一則訊息）不記，完整清單是 `utils/guild_db.py` 的 `IGNORED_FIELDS`。成員的頭像框、名牌等只有到期時間變了也不記。Bot 看不到的頻道，Discord 會把名稱等資料遮掉，所以變成看不到時會保留之前存的資料。
 
 ---
 
